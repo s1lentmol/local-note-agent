@@ -97,11 +97,14 @@ def test_context_drops_complete_turn_and_clips_utf8_and_json():
     history = [[Message(role="user", content="Я" * 1600), Message(role="assistant", content="Да")]]
     turn = chat._generate(Message(role="user", content="Вопрос"), history, None)
     clipped_preview = json.loads(turn[2].content)["notes"][0]["preview"]
+    assert json.loads(turn[2].content)["preview_only"] is True
     assert 0 < len(clipped_preview) < 900
     result = turn[-2].content
     returned = json.loads(result)["text"]
     assert 0 < len(returned) < len(text)
     assert text.startswith(returned)
+    assert returned.endswith(".")
+    assert json.loads(result)["truncated"] is True
     assert len(result.encode()) <= settings.tool_result_bytes
     for messages, available_tools in generator.requests:
         assert not any(m.content == "Да" for m in messages)
@@ -124,3 +127,29 @@ def test_chat_route_without_database():
         response = client.post(url, json={"message": "Вопрос"})
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "database_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("question", "initial"),
+    [("Когда старт?", "Уточните событие."), ("Уточни дату старта.", "Нет данных.")],
+)
+def test_fallback_search_runs_once(question, initial):
+    generator = FakeTextGenerator([answer(initial), answer("Нет данных.")])
+    search = Mock()
+    search.search.return_value = SearchResponse(items=[])
+    chat = ChatService(None, Mock(), search, generator)
+
+    turn = chat._generate(Message(role="user", content=question), [], None)
+
+    search.search.assert_called_once()
+    assert len(generator.requests) == 2
+    assert [m.role for m in turn] == ["user", "assistant", "tool", "assistant"]
+    assert turn[-1].content == NO_EVIDENCE
+
+
+def test_factual_fallback_respects_final_step():
+    generator = FakeTextGenerator([answer("Уточните событие.")])
+    search = Mock()
+    chat = ChatService(None, Mock(), search, generator, ChatSettings(max_steps=1))
+    chat._generate(Message(role="user", content="Когда старт?"), [], None)
+    search.search.assert_not_called()

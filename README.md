@@ -9,24 +9,20 @@ React и TypeScript. Архитектура предусматривает от�
 
 ## Быстрый старт
 
-Нужны Docker с Compose v2 (`--wait`), Python 3.11 и
-[uv](https://docs.astral.sh/uv/getting-started/installation/) в PATH.
+Нужны Docker с Compose v2 (`--wait`), Make и OpenSSL.
 
 ```sh
-cp .env.example .env
-# Замените пароль в POSTGRES_PASSWORD и NOTE_AGENT_DATABASE_URL в .env.
-make setup
-docker compose build api
-docker compose up --wait db
-make migrate
+make init
 make up
-curl --fail http://127.0.0.1:8000/api/v1/health
+make status
 make down
 ```
 
-Команды запускают PostgreSQL/pgvector и API на `127.0.0.1:8000`.
-Документация API доступна на [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
-`make down` сохраняет данные PostgreSQL.
+Веб доступен на [127.0.0.1:8080](http://127.0.0.1:8080), API на
+[127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). При первом запуске
+Compose применяет миграции и загружает модели. Telegram включается токеном
+`NOTE_AGENT_TELEGRAM_TOKEN` в `.env`. `make down` сохраняет базы, оригиналы
+и веса моделей.
 
 ## Документация
 
@@ -35,3 +31,4 @@ make down
 - [Состояние реализации и ограничения](docs/work-plan.md)
 - [Организация совместной разработки](docs/team_distribution.md)
 - [Правила для кодинговых агентов](AGENTS.md)
+- [Провайдеры генерации](docs/model-providers.md)

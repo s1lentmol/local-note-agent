@@ -16,11 +16,13 @@ from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from typing import Any
 
+from app.enrichment import ENRICHMENT_ERRORS
 from app.errors import ProcessingError
 from app.extractors.audio import AUDIO_ERRORS
 from app.extractors.text import TEXT_ERRORS
 from app.job_runner.settings import WorkerSettings
 from app.jobs_repository import Job, JobsRepository, Publication, StaleJob
+from app.model_clients.contracts import ModelClientError
 
 EXTRACT_ERRORS = TEXT_ERRORS | AUDIO_ERRORS
 
@@ -52,6 +54,9 @@ def _compute(handler, job, channel):
     except ProcessingError as exc:
         # Fixed allowlist only: exception messages and arbitrary codes never escape.
         code = exc.code if job.kind == "extract" and exc.code in EXTRACT_ERRORS else None
+        channel.send(("error", code))
+    except ModelClientError as exc:
+        code = exc.code if job.kind == "process" and exc.code in ENRICHMENT_ERRORS else None
         channel.send(("error", code))
     except BaseException:
         # Do not persist handler exceptions, inputs, credentials or provider bodies.
@@ -145,6 +150,11 @@ class Worker:
                         break
                     elif event == "error" and job.kind == "extract" and payload in EXTRACT_ERRORS:
                         self._fail(job, payload, EXTRACT_ERRORS[payload])
+                        break
+                    elif (
+                        event == "error" and job.kind == "process" and payload in ENRICHMENT_ERRORS
+                    ):
+                        self._fail(job, payload, ENRICHMENT_ERRORS[payload])
                         break
                     else:
                         self._fail(job, "handler_failed", "Job handler failed")

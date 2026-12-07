@@ -294,3 +294,27 @@ def test_concurrent_distinct_turns_can_be_retried(db, database_url):
     ).fetchall()
     assert users[0] == ("Начало",)
     assert {text for (text,) in users[1:]} == {request.message for request in requests}
+
+
+def test_fallback_search_inherits_collection(db, database_url):
+    visible = seed(db, "Mars", "Mars habitat has water.")
+    seed(db, "Mars", "Mars habitat has helium.")
+    collection = db.execute(
+        "INSERT INTO collections(title) VALUES ('scope') RETURNING id"
+    ).fetchone()[0]
+    db.execute(
+        "INSERT INTO collection_notes(collection_id,note_id) VALUES (%s,%s)", (collection, visible)
+    )
+    generator = FakeTextGenerator([answer("Нет информации."), answer("У поселения есть вода.")])
+    with Database(database_url) as database:
+        chat = ChatService(
+            database,
+            NotesService(database),
+            SearchService(database, SearchSettings(dense_enabled=False)),
+            generator,
+        )
+        response = chat.reply(ChatRequest(message="Mars", collection_id=collection))
+    assert response.text == "У поселения есть вода."
+    results = json.loads(generator.requests[1][0][-1].content)
+    assert results["preview_only"] is True
+    assert [item["note_id"] for item in results["notes"]] == [str(visible)]

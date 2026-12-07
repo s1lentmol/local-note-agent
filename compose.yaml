@@ -1,10 +1,36 @@
+x-backend: &backend
+  build:
+    context: ./backend
+    target: backend
+  init: true
+
+x-app-env: &app-env
+  NOTE_AGENT_DATABASE_URL: ${NOTE_AGENT_DATABASE_URL:?Run make init or set NOTE_AGENT_DATABASE_URL}
+  NOTE_AGENT_PROCESSING_ENABLED: ${NOTE_AGENT_PROCESSING_ENABLED:-true}
+  NOTE_AGENT_CORS_ORIGINS: ${NOTE_AGENT_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+  LLM_BASE_URL: http://ollama:11434/v1
+  LLM_MODEL: ${LLM_MODEL:-qwen3:8b}
+  LLM_OPTIONS: ${LLM_OPTIONS:-{"temperature":0,"reasoning_effort":"none"}}
+  LLM_TIMEOUT: ${LLM_TIMEOUT:-180}
+  EMBEDDING_BASE_URL: http://ollama:11434
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:0.6b}
+  EMBEDDING_DIGEST: ${EMBEDDING_DIGEST:-ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d}
+  ASR_BASE_URL: http://asr:18082
+  NOTE_AGENT_CHAT_CONTEXT_TOKENS: ${NOTE_AGENT_CHAT_CONTEXT_TOKENS:-32768}
+  NOTE_AGENT_CHAT_TOOL_RESULT_BYTES: ${NOTE_AGENT_CHAT_TOOL_RESULT_BYTES:-8192}
+  NOTE_AGENT_CHAT_RESPONSE_TOKENS: ${NOTE_AGENT_CHAT_RESPONSE_TOKENS:-1024}
+  NOTE_AGENT_SEARCH_PREVIEW_CHARS: ${NOTE_AGENT_SEARCH_PREVIEW_CHARS:-1200}
+  NOTE_AGENT_ENRICHMENT_ENABLED: ${NOTE_AGENT_ENRICHMENT_ENABLED:-true}
+  NOTE_AGENT_ENRICHMENT_CONTEXT_TOKENS: ${NOTE_AGENT_ENRICHMENT_CONTEXT_TOKENS:-32768}
+  NOTE_AGENT_ENRICHMENT_MAX_INPUT_BYTES: ${NOTE_AGENT_ENRICHMENT_MAX_INPUT_BYTES:-24000}
+
 services:
   db:
     image: pgvector/pgvector:0.8.1-pg17-trixie
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-note_agent}
       POSTGRES_DB: ${POSTGRES_DB:-note_agent}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env or environment}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make init or set POSTGRES_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -14,20 +40,76 @@ services:
       retries: 20
     restart: unless-stopped
 
-  api:
-    build: ./backend
-    init: true
+  migrate:
+    <<: *backend
+    command: ["python", "migrate.py"]
     environment:
-      NOTE_AGENT_DATABASE_URL: ${NOTE_AGENT_DATABASE_URL:?Set NOTE_AGENT_DATABASE_URL in .env or environment}
-      NOTE_AGENT_PROCESSING_ENABLED: ${NOTE_AGENT_PROCESSING_ENABLED:-false}
-      NOTE_AGENT_CORS_ORIGINS: ${NOTE_AGENT_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      NOTE_AGENT_DATABASE_URL: ${NOTE_AGENT_DATABASE_URL:?Run make init or set NOTE_AGENT_DATABASE_URL}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  ollama:
+    image: ollama/ollama:0.40.16
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-32768}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_NO_CLOUD: 1
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  model-init:
+    <<: *backend
+    command: ["python", "-m", "app.prepare_runtime_models"]
+    environment:
+      LOCAL_GENERATION: "true"
+      LLM_MODEL: ${LLM_MODEL:-qwen3:8b}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:0.6b}
+      EMBEDDING_DIGEST: ${EMBEDDING_DIGEST:-ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d}
+    volumes:
+      - asr-models:/models
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  asr:
+    init: true
+    build:
+      context: ./backend
+      target: asr
+    environment:
+      ASR_RUNTIME: /usr/local/bin/whisper-cli
+      ASR_MODEL: /models/ggml-large-v3-turbo-q5_0.bin
+      ASR_BIND: 0.0.0.0
+    volumes:
+      - asr-models:/models:ro
+    depends_on:
+      model-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18082/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+    environment: *app-env
     volumes:
       - originals-data:/app/data
     ports:
       - "127.0.0.1:${NOTE_AGENT_PORT:-8000}:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
       interval: 3s
@@ -35,6 +117,69 @@ services:
       retries: 20
     restart: unless-stopped
 
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.postgres_worker"]
+    environment:
+      <<: *app-env
+      NOTE_AGENT_WORKER_READY_FILE: /tmp/worker-ready
+    volumes:
+      - originals-data:/app/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      asr:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/worker-ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  telegram:
+    <<: *backend
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -z "$$(printf '%s' "$$NOTE_AGENT_TELEGRAM_TOKEN" | tr -d '[:space:]')" ]; then
+          echo 'Telegram transport disabled'
+          exec sleep infinity
+        fi
+        exec python -m app.bot
+    environment:
+      <<: *app-env
+      NOTE_AGENT_TELEGRAM_TOKEN: ${NOTE_AGENT_TELEGRAM_TOKEN:-}
+      NOTE_AGENT_BOT_READY_FILE: /tmp/bot-ready
+    volumes:
+      - originals-data:/app/data
+    depends_on:
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -z \"$$(printf '%s' \"$$NOTE_AGENT_TELEGRAM_TOKEN\" | tr -d '[:space:]')\" || test -f /tmp/bot-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${NOTE_AGENT_WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/v1/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   originals-data:
+  ollama-models:
+  asr-models:

@@ -3,13 +3,20 @@ COMPOSE ?= docker compose
 # Existing SQLite/ORM tests require the prototype extra; CI runs them separately.
 PROTOTYPE_TESTS := tests/test_migrations.py tests/test_mvp.py tests/test_notes.py tests/test_web.py tests/test_worker_process.py
 
-.PHONY: setup up down logs lint test migrate test-db
+.PHONY: setup init up down status logs restart lint test migrate test-db
 setup:
 	$(UV) sync --project backend --locked --python 3.11
+init:
+	sh scripts/init-env.sh
 up:
-	$(COMPOSE) up --build --wait
+	$(COMPOSE) up --build --wait --wait-timeout "$$($(COMPOSE) config --environment | sed -n 's/^COMPOSE_WAIT_TIMEOUT=//p' | awk '{value=$$0} END {print (value != "" ? value : 1800)}')"
 down:
 	$(COMPOSE) down
+status:
+	$(COMPOSE) ps -a
+restart:
+	$(MAKE) down
+	$(MAKE) up
 logs:
 	$(COMPOSE) logs --follow
 lint:
@@ -18,8 +25,8 @@ lint:
 test:
 	$(UV) run --directory backend --locked pytest tests $(addprefix --ignore=,$(PROTOTYPE_TESTS)) --ignore=tests/postgres
 
-# Migrations are an explicit deployment step; API startup never creates schema.
+# Run the same schema migration explicitly when needed.
 migrate:
-	$(COMPOSE) run --rm --no-deps api python migrate.py
+	$(COMPOSE) run --rm --no-deps migrate
 test-db:
 	sh scripts/test-postgres.sh

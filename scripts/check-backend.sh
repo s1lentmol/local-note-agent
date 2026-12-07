@@ -7,6 +7,7 @@ export POSTGRES_USER=backend_smoke
 export POSTGRES_DB=backend_smoke
 export POSTGRES_PASSWORD=backend-smoke-only
 export NOTE_AGENT_DATABASE_URL=postgresql://backend_smoke:backend-smoke-only@db:5432/backend_smoke
+export NOTE_AGENT_PROCESSING_ENABLED=false
 export NOTE_AGENT_PORT="${NOTE_AGENT_PORT:-18081}"
 volume="${COMPOSE_PROJECT_NAME}_postgres-data"
 originals_volume="${COMPOSE_PROJECT_NAME}_originals-data"

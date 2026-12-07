@@ -141,11 +141,20 @@ def test_mutation_during_generation_rejects_result(system, db, database_url, mut
     assert db.execute("SELECT summary,tags FROM notes").fetchone() == (None, [])
 
 
-@pytest.mark.parametrize("kwargs", [{"max_input_bytes": 1}, {"max_output_bytes": 1}])
-def test_budget_failure_preserves_index(system, db, database_url, kwargs):
+@pytest.mark.parametrize(
+    ("kwargs", "code"),
+    [
+        ({"max_input_bytes": 1}, "enrichment_input_budget_exceeded"),
+        ({"max_output_bytes": 1}, "enrichment_output_budget_exceeded"),
+    ],
+)
+def test_budget_failure_preserves_index(system, db, database_url, kwargs, code):
     service, jobs, note = system
     run(jobs, handler(database_url, **kwargs))
-    assert service.get(note.id).processing_status == "failed"
+    failed = service.get(note.id)
+    assert failed.processing_status == "failed"
+    assert failed.processing_error.code == code
+    assert "Поисковый индекс сохранён" in failed.processing_error.message
     assert db.execute("SELECT count(*) FROM chunks").fetchone()[0] == 2
     assert db.execute("SELECT count(*) FROM enrichments").fetchone()[0] == 0
 

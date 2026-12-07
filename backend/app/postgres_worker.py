@@ -4,6 +4,7 @@ import argparse
 import importlib
 import os
 import signal
+from pathlib import Path
 
 from app.job_runner.settings import WorkerSettings
 from app.job_runner.worker import Worker
@@ -15,6 +16,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retry", type=str, help="Explicitly retry a failed job UUID, then exit")
     args = parser.parse_args()
+    ready = (
+        Path(os.environ["NOTE_AGENT_WORKER_READY_FILE"])
+        if args.retry is None and os.environ.get("NOTE_AGENT_WORKER_READY_FILE")
+        else None
+    )
+    if ready is not None:
+        ready.unlink(missing_ok=True)
     # The default factory registers extract, process and cleanup.
     factory_path = os.environ.get("NOTE_AGENT_PG_WORKER_HANDLERS", "app.indexing:handlers")
     handlers = {}
@@ -35,8 +43,12 @@ def main():
         try:
             for signum in (signal.SIGINT, signal.SIGTERM):
                 previous[signum] = signal.signal(signum, lambda *_: worker.stop())
+            if ready is not None:
+                ready.touch()
             worker.run()
         finally:
+            if ready is not None:
+                ready.unlink(missing_ok=True)
             for signum, handler in previous.items():
                 signal.signal(signum, handler)
 

@@ -178,3 +178,38 @@ def test_real_polling_shutdown_drains_save_before_pool_close(monkeypatch):
     asyncio.run(scenario())
     database.close.assert_called_once()
     assert session.closed
+
+
+@pytest.mark.parametrize("webhook", ["", "https://example.invalid/hook"])
+def test_readiness_requires_get_me_and_no_webhook(monkeypatch, tmp_path, webhook):
+    ready = tmp_path / "bot-ready"
+    ready.touch()
+    monkeypatch.setenv("NOTE_AGENT_BOT_READY_FILE", str(ready))
+
+    async def get_me():
+        assert not ready.exists()
+
+    async def poll(*args, **kwargs):
+        assert ready.is_file()
+
+    bot = Mock()
+    bot.get_me = AsyncMock(side_effect=get_me)
+    bot.get_webhook_info = AsyncMock(return_value=Mock(url=webhook))
+    bot.session.close = AsyncMock()
+    dispatcher = Mock()
+    dispatcher.start_polling = AsyncMock(side_effect=poll)
+    monkeypatch.setattr(entry, "Bot", lambda token: bot)
+    monkeypatch.setattr(entry, "Database", lambda url: Mock())
+    monkeypatch.setattr(entry, "create_dispatcher", lambda *args: dispatcher)
+    call = entry.run(BotSettings(token="123:test-synthetic"), Settings(database_url="fake"))
+    if webhook:
+        with pytest.raises(RuntimeError, match="webhook"):
+            asyncio.run(call)
+        dispatcher.start_polling.assert_not_called()
+    else:
+        asyncio.run(call)
+        dispatcher.start_polling.assert_awaited_once()
+    bot.get_me.assert_awaited_once()
+    bot.get_webhook_info.assert_awaited_once()
+    bot.delete_webhook.assert_not_called()
+    assert not ready.exists()

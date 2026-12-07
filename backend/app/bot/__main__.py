@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import os
+from pathlib import Path
 
 from aiogram import Bot
 
@@ -15,6 +17,13 @@ from app.services.search import SearchService
 
 
 async def run(settings: BotSettings, application: Settings):
+    ready = (
+        Path(os.environ["NOTE_AGENT_BOT_READY_FILE"])
+        if os.environ.get("NOTE_AGENT_BOT_READY_FILE")
+        else None
+    )
+    if ready is not None:
+        ready.unlink(missing_ok=True)
     bot = Bot(settings.token.get_secret_value())
     database = None
     try:
@@ -24,12 +33,19 @@ async def run(settings: BotSettings, application: Settings):
         chat = ChatService.from_env(database, notes, SearchService(database))
         imports = ImportsService(FileImportService(database, application))
         dispatcher = create_dispatcher(notes, chat, imports)
+        if ready is not None:
+            await bot.get_me()
+            if (await bot.get_webhook_info()).url:
+                raise RuntimeError("Polling requires no active webhook")
+            ready.touch()
         # Dispatcher shutdown flushes pending groups before the pool/session close.
         # Pending updates are kept; no webhook deletion/drop_pending_updates.
         await dispatcher.start_polling(
             bot, allowed_updates=["message"], handle_as_tasks=False, close_bot_session=False
         )
     finally:
+        if ready is not None:
+            ready.unlink(missing_ok=True)
         try:
             if database is not None:
                 database.close()

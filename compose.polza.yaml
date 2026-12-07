@@ -1,0 +1,16 @@
+x-polza: &polza
+  LLM_BASE_URL: https://polza.ai/api/v1
+  LLM_MODEL: ${POLZA_MODEL:?Set the explicitly approved Polza model ID}
+  LLM_API_KEY: ${POLZA_API_KEY:?Set POLZA_API_KEY in the environment or an ignored env file}
+  LLM_OPTIONS: ${POLZA_OPTIONS:-{"temperature":0}}
+
+services:
+  model-init:
+    environment:
+      LOCAL_GENERATION: "false"
+  api:
+    environment: *polza
+  worker:
+    environment: *polza
+  telegram:
+    environment: *polza

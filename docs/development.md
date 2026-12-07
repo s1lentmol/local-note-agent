@@ -1,5 +1,74 @@
 # Разработка и запуск
 
+## Полный запуск с нуля
+
+Установите Docker с Compose v2, Make и OpenSSL. Из корня проекта выполните
+`make init` и `make up`. `make init` создаёт `.env` с правами 0600 и случайным
+паролем PostgreSQL. При повторе он оставляет текущий файл. При переходе со
+старой упаковки сохраните действующий пароль и проверьте новые настройки по
+`.env.example`. Старый volume PostgreSQL сохраняет установленный при его
+создании пароль.
+
+Откройте веб на `http://127.0.0.1:8080` или документацию API на `/docs` через
+этот же адрес. API также слушает `127.0.0.1:8000`. БД, Ollama и ASR доступны
+внутри Compose. `make status` показывает состояние контейнеров, `make logs`
+следит за логами, `make restart` останавливает и поднимает проект.
+`make down` сохраняет volumes. При изменении проекта или имени worktree
+используйте прежнее значение `COMPOSE_PROJECT_NAME`, если нужны его данные.
+
+Миграции и загрузка моделей выполняются автоматически. При медленном первом
+старте увеличьте `COMPOSE_WAIT_TIMEOUT`. Для диагностики смотрите
+`docker compose logs migrate model-init ollama asr worker telegram`.
+Ошибка checksum Whisper требует проверки файла и источника перед повтором.
+Если Telegram задан, контейнер ждёт успешные GetMe и GetWebhookInfo. Активный
+webhook нужно урегулировать в конфигурации бота. Отдельный тестовый бот позволяет
+проверять polling без конкуренции со штатным процессом.
+
+В Docker CPU-профиль использует Qwen3 8B по умолчанию. При Docker с 4 ГиБ
+для smoke проверены следующие согласованные настройки. Задайте их в `.env`
+изолированного проекта или экспортируйте до запуска.
+
+```ini
+LLM_MODEL=qwen3:0.6b
+OLLAMA_CONTEXT_LENGTH=8192
+NOTE_AGENT_CHAT_CONTEXT_TOKENS=8192
+NOTE_AGENT_CHAT_TOOL_RESULT_BYTES=1800
+NOTE_AGENT_CHAT_RESPONSE_TOKENS=512
+NOTE_AGENT_ENRICHMENT_CONTEXT_TOKENS=8192
+NOTE_AGENT_ENRICHMENT_MAX_INPUT_BYTES=6000
+```
+
+Оценка бюджета приложения консервативна по UTF-8 байтам. Нативные значения
+и единицы перечислены ниже.
+Для Linux с NVIDIA Container Toolkit укажите
+`COMPOSE="docker compose -f compose.yaml -f compose.gpu.yaml"` в командах Make.
+Для Mac с ускорением используйте нативные Ollama и Whisper из раздела моделей.
+
+На VPS оставьте loopback-привязки и используйте SSH-туннель к порту 8080.
+Для совместного доступа завершайте HTTPS и ограничивайте доступ на внешнем
+reverse proxy. Приложение использует общую базу и не разграничивает доступ.
+Nginx внутри стека проксирует `/api/`, `/docs` и `/openapi.json`.
+
+Для приёмки с небольшим синтетическим корпусом запустите отдельный
+`COMPOSE_PROJECT_NAME` и порты. Выполните команду с новым файлом состояния.
+
+```sh
+python3 scripts/t21-http-smoke.py http://127.0.0.1:8080 /путь/вне/Git/t21-state.json
+```
+
+Чтобы добавить три синтетических аудиозаметки, передайте `--audio` и пути к
+WAV, MP3 и OGG/Opus с репликой «The synthetic Cedar depot opens on Monday.
+The green door is number seven.»
+Повторите ту же команду после `make restart` для проверки сохранности.
+Для прямой проверки адаптера выполните
+`docker compose exec -T api python - < scripts/t21-provider-smoke.py`
+с теми же Compose-файлами и именем проекта.
+
+Облачный запуск и работа с ключом описаны в [профилях провайдеров](model-providers.md).
+API-only smoke `sh scripts/check-backend.sh` использует одноразовый проект,
+отключает фоновые вычисления и проверяет сохранность данных через остановку
+и запуск. SQL-набор `make test-db` поднимает отдельный PostgreSQL с pgvector.
+
 ## Окружение
 
 Нужны Docker с Compose v2 (`--wait`), Python 3.11 и uv в PATH.
@@ -21,28 +90,12 @@ make test
 с его зависимостями описана ниже и выполняется отдельным CI job.
 Результаты проверок и ограничения реализации находятся в [плане](work-plan.md).
 
-## PostgreSQL и API
+## PostgreSQL и API для разработки
 
-```sh
-cp .env.example .env
-# Замените пароль в обеих переменных POSTGRES_PASSWORD и NOTE_AGENT_DATABASE_URL.
-docker compose build api
-docker compose up --wait db
-make migrate
-make up
-make logs
-make down
-```
-
-Compose читает параметры из `.env`, публикует API только на loopback
-и не публикует порт БД. Специальные символы пароля в URL должны быть
-percent-encoded. Данные БД хранятся в `<compose-project>_postgres-data`;
-`make down` не удаляет volume. Для отдельного проекта задайте, например,
-`export COMPOSE_PROJECT_NAME=notes-dev` перед всеми командами подготовки и запуска.
-Не используйте имена проектов и volumes экспериментов или чужих проверок.
-Первый запуск требует порядка: сборка образа → только БД с ожиданием готовности →
-явные миграции → API. `make up` запускает уже подготовленную схему и сам миграции
-не выполняет. Повторный `make migrate` безопасен.
+Для запуска только API выполните `make init`, затем
+`NOTE_AGENT_PROCESSING_ENABLED=false docker compose up --build --wait api`.
+Compose поднимет БД и применит миграции. Для явного повторного запуска
+миграций используйте `make migrate`.
 
 Docker запускает `app.api_app:app`. Для нативного запуска нужна отдельно
 доступная PostgreSQL/pgvector: Compose не публикует её порт для хоста.

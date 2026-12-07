@@ -11,6 +11,15 @@ from app.model_clients.contracts import Message, ModelClientError, TextGenerator
 from app.model_clients.settings import LLMSettings
 
 PROMPT_VERSION = "note-enrichment-v1"
+ENRICHMENT_ERRORS = {
+    "enrichment_input_budget_exceeded": (
+        "Текст превышает лимит входа для обогащения. Поисковый индекс сохранён. "
+        "Увеличьте согласованные лимиты обогащения и контекст модели, затем повторите обработку."
+    ),
+    "enrichment_output_budget_exceeded": (
+        "Результат обогащения превышает допустимый размер. Поисковый индекс сохранён."
+    ),
+}
 SYSTEM_PROMPT = """Summarize the supplied note in its language. Return only a JSON object
 with summary (nonempty string), tags (array of strings), category (string or null),
 and entities (array of strings). Use concise factual metadata grounded in the note;
