@@ -86,6 +86,6 @@ def create_dispatcher(
 
             voice_chat = VoiceChatService(chat, imports.files)
         documents = TelegramDocuments(imports, run_sync, voice_chat=voice_chat, **options)
-        dispatcher.message.register(documents.document, F.document | F.voice | F.audio)
+        dispatcher.message.register(documents.document, F.document | F.voice | F.audio | F.photo)
         dispatcher.shutdown.register(documents.close)
     return dispatcher

@@ -3,6 +3,9 @@ FROM python:3.11.14-slim-bookworm AS backend
 COPY --from=uv /uv /bin/uv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml uv.lock ./
 COPY app ./app
 COPY migrate.py ./

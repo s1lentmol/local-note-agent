@@ -8,6 +8,7 @@ class Settings(BaseModel):
     processing_enabled: bool = False
     database_url: str = Field(default="", repr=False)
     data_dir: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[1] / "data")
+    pdf_max_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
     image_max_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     audio_max_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
     html_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)

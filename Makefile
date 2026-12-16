@@ -30,3 +30,7 @@ migrate:
 	$(COMPOSE) run --rm --no-deps migrate
 test-db:
 	sh scripts/test-postgres.sh
+
+.PHONY: eval
+eval:
+	NOTE_AGENT_EVAL=1 sh scripts/test-postgres.sh -q -s -k test_quality_eval

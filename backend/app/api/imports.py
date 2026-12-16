@@ -15,7 +15,7 @@ from app.services.imports import MAX_BATCH_BYTES, MAX_FILES, ImportFile
 from app.services.notes import NoteError
 
 router = APIRouter(prefix="/api/v1/imports", tags=["imports"])
-MAX_BODY_BYTES = MAX_BATCH_BYTES + 128 * 1024
+MULTIPART_OVERHEAD = 128 * 1024
 
 
 class BatchMultipartParser(MultiPartParser):
@@ -32,11 +32,12 @@ def import_service(request):
     return service
 
 
-async def bounded_body(request, audio_max_bytes):
+async def bounded_body(request, settings):
+    limit = max(MAX_BATCH_BYTES + settings.audio_max_bytes, settings.pdf_max_bytes)
     total = 0
     async for chunk in request.stream():
         total += len(chunk)
-        if total > MAX_BODY_BYTES + audio_max_bytes:
+        if total > limit + MULTIPART_OVERHEAD:
             raise ProcessingError("batch_too_large", "Запрос импорта превышает допустимый размер.")
         yield chunk
 
@@ -76,7 +77,7 @@ async def accept(request: Request):
         raise ProcessingError("invalid_upload", "Отправьте файлы в формате multipart/form-data.")
     parser = BatchMultipartParser(
         request.headers,
-        bounded_body(request, service.files.settings.audio_max_bytes),
+        bounded_body(request, service.files.settings),
         max_files=MAX_FILES,
         max_fields=2,
         max_part_size=2048,

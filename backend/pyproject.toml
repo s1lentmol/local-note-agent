@@ -16,6 +16,9 @@ dependencies = [
     "aiogram>=3.13,<4",
     "python-multipart>=0.0.20,<1",
     "av>=14,<19",
+    "Pillow>=11,<13",
+    "pytesseract>=0.3.13,<1",
+    "pypdfium2>=5,<6",
 ]
 
 [project.optional-dependencies]
@@ -25,8 +28,6 @@ prototype = [
     "trafilatura>=2,<3",
     "urllib3>=2.5,<3",
     "certifi>=2025.1.31",
-    "Pillow>=11,<13",
-    "pytesseract>=0.3.13,<1",
     "faster-whisper>=1.2,<2",
 ]
 
