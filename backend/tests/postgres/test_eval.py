@@ -3,7 +3,6 @@
 import json
 import os
 from datetime import UTC, datetime
-from pathlib import Path
 from time import perf_counter
 
 import pytest
@@ -15,45 +14,11 @@ from app.indexing import handlers
 from app.job_runner.worker import Worker
 from app.jobs_repository import JobsRepository
 from app.model_clients.settings import EmbeddingSettings, LLMSettings
+from app.model_clients.testing import FakeTextGenerator
 from app.postgres import Database
-from app.services.chat import claims_missing_data
-
-ROOT = Path(__file__).resolve().parents[3]
-
-
-def load(name):
-    return json.loads((ROOT / "experiments" / name).read_text(encoding="utf-8"))
-
-
-def retrieval_metrics(rows):
-    # P02 scores single targets separately. No expected notes means diagnostic only.
-    single = [row for row in rows if len(row["expected"]) == 1]
-    return {
-        "single_queries": len(single),
-        "hit@1": sum(row["expected"][0] in row["top3"][:1] for row in single),
-        "hit@3": sum(row["expected"][0] in row["top3"] for row in single),
-        "multi_all@3": {
-            row["id"]: set(row["expected"]) <= set(row["top3"])
-            for row in rows
-            if len(row["expected"]) > 1
-        },
-    }
-
-
-def test_retrieval_metrics():
-    rows = [
-        {"expected": ["a"], "top3": ["a"]},
-        {"expected": ["b"], "top3": ["a", "b"]},
-        {"expected": ["c"], "top3": []},
-        {"expected": [], "top3": ["a"]},
-        {"id": "multi", "expected": ["a", "b"], "top3": ["a"]},
-    ]
-    assert retrieval_metrics(rows) == {
-        "single_queries": 3,
-        "hit@1": 1,
-        "hit@3": 2,
-        "multi_all@3": {"multi": False},
-    }
+from tests.chat_fixtures import answer, tools
+from tests.eval_metrics import ROOT, load, metrics, score_answer
+from tests.postgres.test_search import seed
 
 
 def index(client, worker, notes):
@@ -72,15 +37,60 @@ def index(client, worker, notes):
     return ids
 
 
-def evaluate(client, worker, report):
+def tool_notes(db, conversation, ids):
+    # Include results from previous turns of the same short dialogue.
+    rows = db.execute(
+        "SELECT text FROM messages WHERE conversation_id=%s AND role='tool'", (conversation,)
+    )
+    seen = set()
+    for (text,) in rows:
+        result = json.loads(text)
+        for note in result.get("notes", [result]):
+            if note.get("note_id") in ids:
+                seen.add(ids[note["note_id"]])
+    return sorted(seen)
+
+
+def test_tool_notes_are_scoped_to_the_conversation(db, database_url, monkeypatch):
+    monkeypatch.setenv("NOTE_AGENT_SEARCH_DENSE_ENABLED", "false")
+    ids = {str(seed(db, name, name)): name for name in ("Lotus", "Orion")}
+    with TestClient(create_app(Settings(database_url=database_url))) as client:
+        for name in ids.values():
+            client.app.state.chat.generator = FakeTextGenerator(
+                [tools(("search_notes", {"query": name})), answer(name)]
+            )
+            response = client.post("/api/v1/chat/messages", json={"message": name})
+            response.raise_for_status()
+            assert tool_notes(db, response.json()["conversation_id"], ids) == [name]
+
+
+def evaluate(client, worker, db, report):
     ids = index(client, worker, load("p02/corpus.json"))
-    for query in load("p02/queries.json"):
+    checks = load("t22/checks.json")
+
+    searched = set()
+
+    def search(suite, key, kind, text, expected):
+        # q18 and r02 ask the same question on the same corpus.
+        query = (len(ids), text)
+        if query in searched:
+            return
+        searched.add(query)
         start = perf_counter()
-        response = client.post("/api/v1/search", json={"query": query["text"], "limit": 3})
+        response = client.post("/api/v1/search", json={"query": text, "limit": 3})
         response.raise_for_status()
         hits = [ids[item["note_id"]] for item in response.json()["items"]]
-        report["search"].append({**query, "top3": hits, "seconds": perf_counter() - start})
-    report["metrics"] = retrieval_metrics(report["search"])
+        report["search"].append(
+            {
+                "suite": suite,
+                "id": key,
+                "kind": kind,
+                "text": text,
+                "expected": expected,
+                "top3": hits,
+                "seconds": perf_counter() - start,
+            }
+        )
 
     def ask(case, conversation=None):
         start = perf_counter()
@@ -89,34 +99,48 @@ def evaluate(client, worker, report):
             json={"message": case["question"], "conversation_id": conversation},
         )
         body = response.json()
-        row = {**case, "seconds": perf_counter() - start}
+        row = {**case, "seconds": perf_counter() - start, "tool_notes": []}
         report["chat"].append(row)
         if response.is_error:
             row["error"] = body["error"]["code"]
+            row.update(score_answer(case, ""))
             return None
         # Some local providers prepend a reasoning block to the final answer.
         row["answer"] = body["text"].rsplit("</think>", 1)[-1].strip()
-        row["missing_data_signal"] = claims_missing_data(row["answer"])
+        row.update(score_answer(case, row["answer"]))
         assert not body["operations"], "Unexpected write during a read-only question"
+        row["tool_notes"] = tool_notes(db, body["conversation_id"], ids)
         return body["conversation_id"]
 
-    for case in load("p04/questions.json"):
-        ask(case)
+    def questions(suite, cases):
+        for case in cases:
+            search(suite, case["id"], case["kind"], case["question"], case["expected_notes"])
+            ask(case)
 
-    # Reproduce T21 separately, without changing retrieval scores on the E0 corpus.
+    for q in load("p02/queries.json"):
+        search("p02", q["id"], q["kind"], q["text"], q["expected"])
+    questions("p04", [q | checks[q["id"]] for q in load("p04/questions.json")])
+
+    # Add notes in stages so the original P02, P04 and T21 corpora stay unchanged.
     dialogue = load("t22/dialogue.json")
-    index(client, worker, dialogue["notes"])
+    ids.update(index(client, worker, dialogue["notes"]))
     conversation = None
     for case in dialogue["questions"]:
-        conversation = ask(case, conversation)
+        conversation = ask(case | checks[case["id"]], conversation)
         if not conversation:
             break
 
-    checks = [row for row in report["chat"] if row["must_abstain"]]
-    report["metrics"]["missing_data_signals"] = sum(
-        bool(row.get("missing_data_signal")) for row in checks
-    )
-    report["metrics"]["missing_data_questions"] = len(checks)
+    golden = load("t22/golden.json")
+    ids.update(index(client, worker, golden["notes"]))
+    questions("golden", golden["questions"])
+    report["metrics"] = metrics(report["search"], report["chat"])
+    report["failures"] = {
+        "search": [q["id"] for q in report["search"] if not set(q["expected"]) <= set(q["top3"])],
+        "chat": [r["id"] for r in report["chat"] if not r["passed"]],
+        "tools": [
+            r["id"] for r in report["chat"] if not set(r["expected_notes"]) <= set(r["tool_notes"])
+        ],
+    }
 
 
 @pytest.mark.skipif(os.getenv("NOTE_AGENT_EVAL") != "1", reason="make eval uses real models")
@@ -152,8 +176,22 @@ def test_quality_eval(db, database_url, tmp_path, monkeypatch):
         try:
             with Database(database_url) as database, TestClient(create_app(settings)) as client:
                 report["chat_settings"] = client.app.state.chat.settings.model_dump()
-                evaluate(client, Worker(JobsRepository(database), handlers()), report)
-            print(report["metrics"])
+                evaluate(client, Worker(JobsRepository(database), handlers()), db, report)
+            summary = report["metrics"]
+            print("Search:", summary["ranking"])
+            print(
+                "P02 hit@1, hit@3:",
+                summary["hit@1"],
+                summary["hit@3"],
+                "of",
+                summary["single_queries"],
+            )
+            print("Chat checks:", summary["passed"], "of", summary["answers"])
+            for name in ("fact_coverage", "abstention_f1", "all_notes_in_tools"):
+                print(f"{name}: {summary[name]}")
+            print("Failed checks:", report["failures"])
             assert not [row["id"] for row in report["chat"] if "error" in row]
+            if os.getenv("NOTE_AGENT_EVAL_STRICT") == "1":
+                assert not any(report["failures"].values()), report["failures"]
         finally:
             json.dump(report, file, ensure_ascii=False, indent=2)

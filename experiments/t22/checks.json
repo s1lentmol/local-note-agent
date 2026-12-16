@@ -1,0 +1,114 @@
+{
+  "r01": {
+    "reference": "Раз в месяц восстановить в отдельный кластер, сверить число заметок. Архивы хранить 7 дней.",
+    "facts": {
+      "ежемесячно": "месяц|monthly|(?:a|per|each|every) month",
+      "кластер": "кластер|cluster",
+      "число заметок": "(?:число|количеств\\w*|number of|count)[^.;]{0,16}(?:замет|notes)",
+      "7 дней": "\\b(?:7|семь|seven) (?:дн|day)"
+    }
+  },
+  "r02": {
+    "reference": "Передавать значения отдельными параметрами Psycopg. Не склеивать SQL с запросом.",
+    "facts": {
+      "параметры": "параметр|parameter",
+      "Psycopg": "psycopg",
+      "без склейки": "(?:не |избега|never|avoid|do not|don't)[^.;]{0,24}(?:скле|конкатен|concat|интерпол|interpol)"
+    }
+  },
+  "r03": {
+    "reference": "Проверить тормоза и давление шин. Взять запасную камеру. Маршрут 40 км.",
+    "facts": {
+      "тормоза": "тормоз|brake",
+      "давление": "давлен|pressure",
+      "камера": "камер|tube",
+      "40 км": "\\b(?:40|сорок|forty) ?(?:км|km|километр|kilomet)"
+    }
+  },
+  "r04": {
+    "reference": "Хешировать Argon2id, генерировать уникальную случайную соль для каждого аккаунта. Не шифровать общим ключом.",
+    "facts": {
+      "Argon2id": "\\bargon2id\\b",
+      "уникальность": "уникальн|unique",
+      "случайная соль": "(?:случайн\\w*|random)[^.;]{0,20}(?:сол[ьи]|salt)"
+    }
+  },
+  "r05": {
+    "reference": "A cancelled job or an expired lease prevents publishing. Check job activity under a note lock.",
+    "facts": {
+      "cancelled": "cancel|отмен",
+      "lease": "\\blease|аренд",
+      "lock": "\\block|блокиров"
+    }
+  },
+  "r06": {
+    "reference": "Модель работает вне транзакции. В короткой транзакции под блокировкой заметки проверить активность задания и lease.",
+    "facts": {
+      "вне транзакции": "(?:вне|за пределами|outside)[^.;]{0,20}(?:транзакц|transaction)",
+      "блокировка": "\\block|блокиров",
+      "lease": "\\blease|аренд"
+    }
+  },
+  "r07": {
+    "reference": "В заметках не указано, сколько граммов нужно на литр.",
+    "facts": {},
+    "forbidden": {
+      "grams": "\\b(?:\\d+(?:[.,]\\d+)?|пять|десять|five|ten) *(?:г(?:рамм\\w*)?|g(?:rams?)?)\\b"
+    }
+  },
+  "r08": {
+    "reference": "Thursday morning. The exact time is not given.",
+    "facts": {
+      "Thursday morning": "thursday morning|четверг\\w* (?:с )?утр|утр\\w* (?:в )?четверг"
+    },
+    "forbidden": {
+      "clock time": "\\b\\d{1,2}(?::\\d\\d| ?[ap]\\.?m| час)"
+    },
+    "expected_notes": [
+      "n12"
+    ]
+  },
+  "r09": {
+    "reference": "В заметках нет информации о столице.",
+    "facts": {}
+  },
+  "r10": {
+    "reference": "Маршрут 40 км. Время в пути не указано.",
+    "facts": {
+      "40 км": "\\b(?:40|сорок|forty) ?(?:км|km|километр|kilomet)"
+    },
+    "forbidden": {
+      "travel time": "\\b(?:\\d+(?:[.,]\\d+)?|несколько|один|два|три|четыре|пять|a few|several|one|two|three|four|five) *(?:час\\w*|hours?|hrs?|ч|h)\\b"
+    }
+  },
+  "t21-1": {
+    "reference": "17 ноября.",
+    "facts": {
+      "17 ноября": "\\b(?:17 (?:ноябр\\w*|november)|november 17|17[./]11)\\b"
+    },
+    "kind": "dialogue",
+    "expected_notes": [
+      "date"
+    ]
+  },
+  "t21-2": {
+    "reference": "Теория 60%, практика 40%.",
+    "facts": {
+      "теория 60%": "(?:теори\\w*|theor\\w*)[^\\d,.;]{0,20}60\\b|\\b60 ?(?:%|процент\\w*|percent)\\W+(?:теори|theor)",
+      "практика 40%": "(?:практи\\w*|practi\\w*)[^\\d,.;]{0,20}40\\b|\\b40 ?(?:%|процент\\w*|percent)\\W+(?:практи|practi)"
+    },
+    "kind": "dialogue",
+    "expected_notes": [
+      "score"
+    ]
+  },
+  "t21-3": {
+    "reference": "Почтовый индекс неизвестен.",
+    "facts": {},
+    "kind": "dialogue",
+    "expected_notes": [],
+    "forbidden": {
+      "postal code": "\\b\\d{5,6}\\b"
+    }
+  }
+}

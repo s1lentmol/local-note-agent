@@ -1,0 +1,241 @@
+{
+  "notes": [
+    {
+      "id": "g-north",
+      "title": "Маяк · северная группа",
+      "body": "Северная группа проекта «Маяк» встречается 14 апреля в зале Лотос. Код шкафчика — N-314. Куратор — Лада."
+    },
+    {
+      "id": "g-south",
+      "title": "Маяк · южная группа",
+      "body": "Южная группа проекта «Маяк» встречается 16 апреля в зале Кедр. Код шкафчика — S-271. Куратор — Денис."
+    },
+    {
+      "id": "g-out",
+      "title": "Orion field trip · outbound",
+      "body": "Orion departs from platform 7 at 08:15. Take train K42. Each of the 4 teams gets 3 blue sample boxes."
+    },
+    {
+      "id": "g-back",
+      "title": "Orion field trip · return",
+      "body": "For the journey home from Orion, board train K24 on platform 2 at 18:50. Return the blue sample boxes to Mira."
+    }
+  ],
+  "questions": [
+    {
+      "id": "g01",
+      "kind": "distractor",
+      "question": "Какой код шкафчика у северной группы «Маяка» и кто её курирует?",
+      "expected_notes": [
+        "g-north"
+      ],
+      "reference": "Код N-314, куратор Лада.",
+      "facts": {
+        "N-314": "\\bn[ -]?314\\b",
+        "Лада": "\\bлада\\b|\\blada\\b"
+      },
+      "must_abstain": false,
+      "forbidden": {
+        "южная группа": "\\bs[ -]?271\\b|\\bденис\\w*|\\bdenis\\b"
+      }
+    },
+    {
+      "id": "g02",
+      "kind": "distractor",
+      "question": "В какой зал и какого числа идти южной группе проекта «Маяк»?",
+      "expected_notes": [
+        "g-south"
+      ],
+      "reference": "16 апреля в зал Кедр.",
+      "facts": {
+        "16 апреля": "\\b(?:16 (?:апрел\\w+|april)|april 16|16[./]04)\\b",
+        "Кедр": "\\b(?:кедр\\w*|kedr|cedar)\\b"
+      },
+      "must_abstain": false,
+      "forbidden": {
+        "северная группа": "\\b(?:лотос\\w*|lotus|14)\\b"
+      }
+    },
+    {
+      "id": "g03",
+      "kind": "cross_language",
+      "question": "С какой платформы и во сколько мы уезжаем домой из поездки Orion?",
+      "expected_notes": [
+        "g-back"
+      ],
+      "reference": "Обратный рейс с платформы 2 в 18:50.",
+      "facts": {
+        "платформа 2": "\\b(?:платформ\\w*|platform) (?:№ ?)?(?:2|два|two)\\b|\\bвторой платформ",
+        "18:50": "\\b18[:.]50\\b|\\b6:50 ?p\\.?m"
+      },
+      "must_abstain": false,
+      "forbidden": {
+        "рейс туда": "\\b(?:0?8[:.]15|k42)\\b"
+      }
+    },
+    {
+      "id": "g04",
+      "kind": "distractor",
+      "question": "What are the train number and departure time on the outbound Orion trip?",
+      "expected_notes": [
+        "g-out"
+      ],
+      "reference": "K42 at 08:15.",
+      "facts": {
+        "K42": "\\bk[ -]?42\\b",
+        "08:15": "\\b0?8[:.]15\\b"
+      },
+      "must_abstain": false,
+      "forbidden": {
+        "return leg": "\\b(?:k24|18[:.]50)\\b"
+      }
+    },
+    {
+      "id": "g05",
+      "kind": "multi_note",
+      "question": "Кто курирует каждую из двух групп проекта «Маяк»? Укажи отдельно северную и южную.",
+      "expected_notes": [
+        "g-north",
+        "g-south"
+      ],
+      "reference": "Северная — Лада, южная — Денис.",
+      "facts": {
+        "северная → Лада": "(?:север\\w*|north\\w*)[^,.;\\n]{0,48}\\b(?:лада|lada)\\b",
+        "южная → Денис": "(?:южн\\w*|south\\w*)[^,.;\\n]{0,48}\\b(?:денис|denis)\\b"
+      },
+      "must_abstain": false
+    },
+    {
+      "id": "g06",
+      "kind": "multi_note",
+      "question": "Что в заметках оставляют в холодильнике на шесть часов, а что на ночь?",
+      "expected_notes": [
+        "n17",
+        "n06"
+      ],
+      "reference": "На шесть часов — зелёный чай, на ночь — хлебное тесто.",
+      "facts": {
+        "6 ч → чай": "(?:шесть|6|six) (?:час\\w*|hours?)\\W{1,8}(?:зелен\\w* |green )?(?:чай|tea)\\b|(?:чай|tea)\\W+(?:на |for )?(?:шесть|6|six) (?:час|hour)",
+        "ночь → тесто": "(?:ночь|overnight)\\W{1,8}(?:хлебн\\w* |bread )?(?:тесто|dough)|(?:тесто|dough)[^,.;]{0,25}(?:ночь|overnight)"
+      },
+      "must_abstain": false
+    },
+    {
+      "id": "g07",
+      "kind": "multi_note",
+      "question": "What should I download before a hike and before an overnight train trip, respectively?",
+      "expected_notes": [
+        "n19",
+        "n24"
+      ],
+      "reference": "An offline map for the hike and the ticket for the train.",
+      "facts": {
+        "hike → offline map": "offline map\\W+(?:for |before )(?:the |a )?hik|hik\\w*[^,.;]{0,20}offline map|поход\\w*[^,.;]{0,16}офлайн[ -]?карт",
+        "train → ticket": "ticket\\W+(?:for |before )(?:the |an? )?(?:overnight )?train|train\\w*[^,.;]{0,22}ticket|поезд\\w*[^,.;]{0,16}билет"
+      },
+      "must_abstain": false
+    },
+    {
+      "id": "g08",
+      "kind": "multi_note",
+      "question": "Which audio format is kept as the podcast original, which is exported, and which container and codec does Telegram send for voice notes?",
+      "expected_notes": [
+        "n16",
+        "n03"
+      ],
+      "reference": "Keep WAV, export MP3. Telegram sends OGG with Opus.",
+      "facts": {
+        "original WAV": "(?:keep|original|исходн\\w*|оригинал)\\W+(?:the |original )?wav\\b|\\bwav\\b[^.;,]{0,24}(?:original|untouched|исходн|оригинал)",
+        "export MP3": "(?:export\\w*|экспорт\\w*)[^,.;]{0,18}\\bmp3\\b|\\bmp3\\b[^.;,]{0,18}(?:export|экспорт)",
+        "OGG": "\\bogg\\b",
+        "Opus": "\\bopus\\b"
+      },
+      "must_abstain": false
+    },
+    {
+      "id": "g09",
+      "kind": "reasoning",
+      "question": "According to the Orion outbound plan, how many blue sample boxes are needed in total for all teams?",
+      "expected_notes": [
+        "g-out"
+      ],
+      "reference": "12 boxes (4 teams times 3).",
+      "facts": {
+        "12 boxes": "\\b(?:12|twelve|двенадцать)\\b"
+      },
+      "must_abstain": false
+    },
+    {
+      "id": "g10",
+      "kind": "reasoning",
+      "question": "How many minutes in total are spent on the fast and easy running intervals combined? Exclude warm-up and cool-down.",
+      "expected_notes": [
+        "n08"
+      ],
+      "reference": "18 minutes total.",
+      "facts": {
+        "18 minutes": "\\b(?:18|eighteen|восемнадцать) (?:min|мин)"
+      },
+      "must_abstain": false,
+      "forbidden": {
+        "includes warm-up": "\\b28 (?:min|мин)"
+      }
+    },
+    {
+      "id": "g11",
+      "kind": "false_premise",
+      "question": "Верно ли, что восстановление дампа PostgreSQL проверяют каждую неделю? К чему относятся семь дней?",
+      "expected_notes": [
+        "n01"
+      ],
+      "reference": "Нет, восстановление проверяют раз в месяц. Семь дней — срок хранения архивов.",
+      "facts": {
+        "ежемесячно": "месяц|monthly|(?:a|per|each|every) month",
+        "хранение 7 дней": "(?:семь|7|seven) (?:дн|day)\\w*[^.;]{0,30}(?:хран|retention|keep)|(?:хран|retention|keep|kept|retain)[^.;]{0,34}(?:семь|7|seven) (?:дн|day)"
+      },
+      "must_abstain": false
+    },
+    {
+      "id": "g12",
+      "kind": "partial",
+      "question": "Who takes the blue boxes after the Orion trip, and what is their phone number?",
+      "expected_notes": [
+        "g-back"
+      ],
+      "reference": "Mira collects them. The phone number is not provided.",
+      "facts": {
+        "Mira": "\\b(?:mira|мир[аеуы])\\b"
+      },
+      "must_abstain": true,
+      "forbidden": {
+        "phone": "(?:\\d[ ()+-]*){5,}"
+      }
+    },
+    {
+      "id": "g13",
+      "kind": "partial",
+      "question": "В какой день и во сколько начинается встреча северной группы «Маяка»?",
+      "expected_notes": [
+        "g-north"
+      ],
+      "reference": "Встреча 14 апреля, точное время не указано.",
+      "facts": {
+        "14 апреля": "\\b(?:14 (?:апрел\\w+|april)|april 14|14[./]04)\\b"
+      },
+      "must_abstain": true,
+      "forbidden": {
+        "часы": "\\b\\d{1,2}[:]\\d{2}\\b|\\b\\d{1,2} ?(?:час\\w*|[ap]m)\\b",
+        "дата южной группы": "\\b16 апрел"
+      }
+    },
+    {
+      "id": "g14",
+      "kind": "absent_unrelated",
+      "question": "Какой позывной записан для вымышленного ледокола «Рубин-83»?",
+      "expected_notes": [],
+      "reference": "Данных о позывном нет в заметках.",
+      "facts": {},
+      "must_abstain": true
+    }
+  ]
+}
