@@ -7,7 +7,9 @@ from psycopg.rows import dict_row
 
 from app.config import Settings
 from app.extractors.audio import transcribe_audio, validate_audio
-from app.extractors.text import extract_text, text_error
+from app.extractors.media import extract_image, validate_image
+from app.extractors.pdf import extract_pdf
+from app.extractors.text import extract_text, text_error, validate_text
 from app.model_clients import ASRSettings, HTTPTranscriber, Transcriber
 from app.repositories.attachments import AttachmentsRepository
 from app.repositories.sources import SourcesRepository
@@ -42,6 +44,16 @@ class ExtractHandler:
         context.publish(result)
 
     def extract(self, path, source_type):
+        if source_type == "pdf":
+            return ExtractResult(extract_pdf(path, self.settings), self.settings.processing_enabled)
+        if source_type == "image":
+            if path.stat().st_size > self.settings.image_max_bytes:
+                raise text_error("file_too_large")
+            validate_image(path, self.settings)
+            text = validate_text(
+                extract_image(path, self.settings).strip(), self.settings.text_max_chars
+            )
+            return ExtractResult(text, self.settings.processing_enabled)
         if source_type == "audio":
             validate_audio(path, self.settings.audio_max_bytes, self.settings.audio_max_seconds)
             client = self.transcriber

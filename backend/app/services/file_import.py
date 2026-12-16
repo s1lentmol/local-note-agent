@@ -14,6 +14,7 @@ from app.services.notes import NoteError, NotesService
 from app.services.storage import Storage
 
 TEXT_SUFFIXES = {".txt", ".md", ".markdown"}
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
 AUDIO_SUFFIXES = {".ogg", ".oga", ".opus", ".wav", ".mp3"}
 AUDIO_MIME_TYPES = {
     "audio/ogg",
@@ -31,11 +32,19 @@ AUDIO_MIME_TYPES = {
 def infer_source_type(filename, mime=None):
     # Names and MIME route the upload; the extract worker validates the bytes.
     suffix = Path(filename or "").suffix.lower()
-    if suffix not in TEXT_SUFFIXES and (
-        suffix in AUDIO_SUFFIXES
-        or (mime or "").partition(";")[0].strip().lower() in AUDIO_MIME_TYPES
-    ):
+    mime = (mime or "").partition(";")[0].strip().lower()
+    if suffix in TEXT_SUFFIXES:
+        return "text_file"
+    if suffix == ".pdf":
+        return "pdf"
+    if suffix in IMAGE_TYPES:
+        return "image"
+    if suffix in AUDIO_SUFFIXES or mime in AUDIO_MIME_TYPES:
         return "audio"
+    if mime == "application/pdf":
+        return "pdf"
+    if mime in IMAGE_TYPES.values():
+        return "image"
     return "text_file"
 
 
@@ -43,7 +52,8 @@ def text_filename(filename):
     name = filename or ""
     if not name or "\x00" in name or Path(name).suffix.lower() not in TEXT_SUFFIXES:
         raise ProcessingError(
-            "unsupported_format", "Поддерживаются TXT, Markdown, OGG/Opus, WAV и MP3."
+            "unsupported_format",
+            "Поддерживаются TXT, Markdown, PDF, JPEG, PNG, OGG/Opus, WAV и MP3.",
         )
     return name
 
@@ -77,6 +87,10 @@ class FileImportService:
     def max_bytes(self, source_type):
         if source_type == "audio":
             return self.settings.audio_max_bytes
+        if source_type == "image":
+            return self.settings.image_max_bytes
+        if source_type == "pdf":
+            return self.settings.pdf_max_bytes
         return self.settings.text_file_max_bytes
 
     @contextmanager
@@ -86,13 +100,15 @@ class FileImportService:
         if source_type == "text_file":
             name = text_filename(filename)
             mime = "text/plain" if Path(name).suffix.lower() == ".txt" else "text/markdown"
-        elif source_type == "audio":
+        elif source_type == "pdf":
+            name = filename or "Документ.pdf"
+            mime = "application/pdf"
+        elif source_type == "image":
+            name = filename or "Изображение"
+            mime = IMAGE_TYPES.get(Path(name).suffix.lower(), "application/octet-stream")
+        else:
             name = filename or "Аудиозапись"
             mime = "application/octet-stream"
-        else:
-            raise ProcessingError(
-                "unsupported_format", "Поддерживаются TXT, Markdown, OGG/Opus, WAV и MP3."
-            )
         if "\x00" in name:
             raise ProcessingError("invalid_filename", "Некорректное имя файла.")
         title = fields.title or name.replace("\\", "/").rsplit("/", 1)[-1].strip()[:200]

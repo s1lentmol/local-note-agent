@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -259,7 +260,7 @@ def test_missing_original_and_unsupported_format(system, db):
         assert client.get(note.attachments[0].download_url).status_code == 404
         assert (
             client.post(
-                "/api/v1/notes/import", data={"source_type": "pdf"}, files={"file": ("x.pdf", b"x")}
+                "/api/v1/notes/import", data={"source_type": "zip"}, files={"file": ("x.zip", b"x")}
             ).status_code
             == 422
         )
@@ -320,3 +321,23 @@ def test_exact_upload_limit_preserves_original(system):
     stream, _ = files.download(note.attachments[0].id)
     with stream:
         assert stream.read() == data
+
+
+def test_pdf_original_text_and_index(system):
+    _, notes, jobs, settings = system
+    data = (Path(__file__).parents[1] / "fixtures" / "greenhouse.pdf").read_bytes()
+    with TestClient(create_app(settings)) as client:
+        response = client.post(
+            "/api/v1/notes/import",
+            data={"source_type": "pdf"},
+            files={"file": ("sample.pdf", data)},
+        )
+        assert response.status_code == 202
+        note = response.json()
+        assert note["source"]["type"] == "pdf"
+        assert client.get(note["attachments"][0]["download_url"]).content == data
+        run = worker(jobs)
+        assert run.run_once()
+        assert notes.get(note["id"]).extracted_text == "Greenhouse"
+        assert run.run_once()
+        assert notes.get(note["id"]).processing_status == "ready"

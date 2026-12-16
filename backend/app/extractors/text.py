@@ -24,6 +24,10 @@ def extract_text(data: bytes, max_chars: int = 100_000) -> str:
         text = data.decode("utf-8-sig", errors="strict")
     except UnicodeDecodeError:
         raise text_error("invalid_encoding") from None
+    return validate_text(text, max_chars)
+
+
+def validate_text(text: str, max_chars: int) -> str:
     if any(unicodedata.category(char) == "Cc" and char not in "\n\r\t" for char in text):
         raise text_error("unsupported_text")
     if not text.strip():

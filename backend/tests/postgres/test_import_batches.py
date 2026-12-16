@@ -73,7 +73,7 @@ def test_mixed_batch_progress_retry_and_removed_notes(client, test_settings, db)
     response = upload(
         client,
         ("ok.md", b"# valid"),
-        ("wrong.pdf", b"pdf"),
+        ("wrong.zip", b"pdf"),
         ("encoding.txt", b"\xff"),
         ("big.txt", b"x" * 33),
         collection_title="Тест",
@@ -333,7 +333,7 @@ def test_telegram_documents_groups_replays_and_scopes(test_settings, db):
         for payload in (
             document(3, group="same"),
             document(3, group="same"),
-            document(4, group="same", name="bad.pdf"),
+            document(4, group="same", name="bad.zip"),
             document(5, group="same", chat_id=43),
         ):
             await dispatcher.feed_update(bot, payload)
@@ -447,3 +447,50 @@ def test_telegram_polling_shutdown_flushes_before_closing(test_settings, db, mon
     asyncio.run(scenario())
     assert session.closed
     assert counts(db) == (2, 2, 1, 1, 2)
+
+
+def test_invalid_pdf_and_image_are_independent_failures(client, test_settings):
+    response = upload(client, ("bad.PDF", b"broken"), ("bad.jpg", b"broken"))
+    assert response.status_code == 202
+    path = "/imports/" + response.json()["batch_id"]
+    assert get(client, path)["status"] == "queued"
+    with Database(test_settings.database_url) as database:
+        run = worker(JobsRepository(database))
+        assert run.run_once() and run.run_once()
+    assert [item["error"]["code"] for item in get(client, path)["items"]] == [
+        "invalid_pdf",
+        "invalid_image",
+    ]
+
+
+def test_telegram_photo_and_pdf(test_settings, db):
+    async def scenario(database):
+        session = DocumentSession()
+        bot = Bot("123:synthetic", session=session)
+        imports = ImportsService(FileImportService(database, test_settings))
+        dispatcher = create_dispatcher(NotesService(database), Mock(), imports)
+        photo = [
+            {"file_id": str(n), "file_unique_id": str(n), "width": n, "height": n}
+            for n in (10, 100)
+        ]
+        await dispatcher.feed_update(bot, update(1, text=None, photo=photo))
+        await dispatcher.feed_update(bot, document(2, name="lecture.pdf"))
+        await dispatcher.emit_shutdown(bot=bot)
+        await session.close()
+        assert session.downloaded == ["100", "2"]
+
+    with Database(test_settings.database_url) as database:
+        asyncio.run(scenario(database))
+    assert db.execute("SELECT type FROM sources ORDER BY delivery_id").fetchall() == [
+        ("image",),
+        ("pdf",),
+    ]
+
+
+def test_single_pdf_has_its_own_upload_limit(client, test_settings, monkeypatch):
+    monkeypatch.setattr("app.services.imports.MAX_BATCH_BYTES", 8)
+    test_settings.pdf_max_bytes = 12
+    pdf = ("single.pdf", b"x" * 12)
+    assert upload(client, pdf).status_code == 202
+    assert upload(client, ("big.pdf", b"x" * 13)).status_code == 413
+    assert upload(client, pdf, ("note.txt", b"y")).status_code == 413
