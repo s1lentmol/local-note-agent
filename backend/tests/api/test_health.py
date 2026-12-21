@@ -1,7 +1,3 @@
-import os
-import subprocess
-import sys
-
 from fastapi.testclient import TestClient
 
 from app.api_app import create_app
@@ -35,36 +31,6 @@ def test_configuration(monkeypatch):
     settings = Settings.from_env()
     assert settings.database_url == "postgresql://user:secret@db/notes"
     assert "secret" not in repr(settings)
-
-
-def test_startup_does_not_open_sqlite(tmp_path):
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            """
-import sqlite3
-
-def reject_sqlite(*args, **kwargs):
-    raise AssertionError("API must not open SQLite")
-
-sqlite3.connect = reject_sqlite
-from fastapi.testclient import TestClient
-from app.api_app import create_app
-
-with TestClient(create_app()) as client:
-    assert client.get("/api/v1/health").status_code == 200
-""",
-        ],
-        check=True,
-        env={
-            **{key: value for key, value in os.environ.items() if key != "TELEGRAM_BOT_TOKEN"},
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "NOTE_AGENT_DATA_DIR": str(tmp_path / "unused"),
-            "NOTE_AGENT_DATABASE_URL": "",
-        },
-    )
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_pool_lifecycle(monkeypatch):

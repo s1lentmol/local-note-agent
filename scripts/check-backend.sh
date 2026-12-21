@@ -111,5 +111,4 @@ value=$(compose exec -T db sh -c 'psql -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER
 [ "$value" = persistent ]
 compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP TABLE backend_smoke"'
 curl --fail --silent --show-error "http://127.0.0.1:${NOTE_AGENT_PORT}/api/v1/health" | python3 -c 'import json, sys; assert json.load(sys.stdin) == {"status": "ok"}'
-compose exec -T api python -c 'from pathlib import Path; assert not list(Path("/app").rglob("*.sqlite3"))'
 echo "PASS: explicit migrations, pgvector, API health, note create/read, minimal image, PostgreSQL, note and original byte persistence"

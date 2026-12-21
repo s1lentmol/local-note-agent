@@ -93,24 +93,3 @@ def recognize_image(image, settings) -> str:
         raise image_error("ocr_failed") from exc
     except RuntimeError as exc:
         raise image_error("ocr_timeout") from exc
-
-
-def extract_audio(path: Path, settings) -> tuple[str, dict]:
-    from faster_whisper import WhisperModel
-
-    try:
-        model = WhisperModel(
-            settings.whisper_model,
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=2,
-            download_root=str(settings.model_dir),
-            local_files_only=True,
-        )
-    except (OSError, ValueError, RuntimeError) as exc:
-        raise ProcessingError(
-            "audio_model_unavailable",
-            "Сначала загрузите модель командой python -m app.prepare_models.",
-        ) from exc
-    segments, info = model.transcribe(str(path), beam_size=3, vad_filter=True)
-    return "\n".join(segment.text.strip() for segment in segments), {"language": info.language}

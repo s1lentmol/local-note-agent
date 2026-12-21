@@ -1,1 +1,1 @@
-"""Sequential process-isolated PostgreSQL worker; separate from the prototype."""
+"""Sequential process-isolated PostgreSQL worker."""

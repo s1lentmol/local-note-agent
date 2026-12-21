@@ -1,4 +1,4 @@
-"""Target CRUD routes; prototype API remains separate."""
+"""CRUD routes of notes."""
 
 from typing import Annotated
 from uuid import UUID

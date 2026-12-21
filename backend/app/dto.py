@@ -1,4 +1,4 @@
-"""Target HTTP contracts, independent of prototype schemas and future routes."""
+"""HTTP contracts of the API."""
 
 from datetime import UTC, datetime
 from enum import StrEnum

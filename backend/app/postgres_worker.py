@@ -1,4 +1,4 @@
-"""Independent entry point. Does not load prototype services or migrate schema."""
+"""Independent entry point of the PostgreSQL worker; does not migrate schema."""
 
 import argparse
 import importlib

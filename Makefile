@@ -1,8 +1,5 @@
 UV ?= uv
 COMPOSE ?= docker compose
-# Existing SQLite/ORM tests require the prototype extra; CI runs them separately.
-PROTOTYPE_TESTS := tests/test_migrations.py tests/test_mvp.py tests/test_notes.py tests/test_web.py tests/test_worker_process.py
-
 .PHONY: setup init up down status logs restart lint test migrate test-db
 setup:
 	$(UV) sync --project backend --locked --python 3.11
@@ -23,7 +20,7 @@ lint:
 	$(UV) run --directory backend --locked ruff check .
 	$(UV) run --directory backend --locked ruff format --check .
 test:
-	$(UV) run --directory backend --locked pytest tests $(addprefix --ignore=,$(PROTOTYPE_TESTS)) --ignore=tests/postgres
+	$(UV) run --directory backend --locked pytest tests --ignore=tests/postgres
 
 # Run the same schema migration explicitly when needed.
 migrate:

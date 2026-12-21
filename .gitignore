@@ -8,7 +8,4 @@ __pycache__/
 .env.init.*
 local/ollama/
 backend/data/
-*.sqlite3
-*.sqlite3-wal
-*.sqlite3-shm
 local/eval/
