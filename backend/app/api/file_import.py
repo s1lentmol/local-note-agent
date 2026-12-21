@@ -4,9 +4,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
-from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.responses import FileResponse
 
@@ -55,18 +53,40 @@ def import_note(
     return service.import_file(file.file, file.filename, fields)
 
 
+def inline_mime(path, source_type):
+    with path.open("rb") as file:
+        head = file.read(12)
+    if source_type == "image":
+        if head.startswith(b"\xff\xd8\xff"):
+            return "image/jpeg"
+        if head.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "image/png"
+        return None
+    if source_type != "audio":
+        return None
+    if head.startswith(b"OggS"):
+        return "audio/ogg"
+    if head.startswith(b"RIFF") and head[8:12] == b"WAVE":
+        return "audio/wav"
+    if head.startswith(b"ID3") or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0):
+        return "audio/mpeg"
+    return None
+
+
 @router.get("/attachments/{attachment_id}/download")
-def download(attachment_id: UUID, service: Service):
-    stream, record = service.download(attachment_id)
-    # Reuse Starlette's safe RFC 5987 filename encoding. Never expose storage_key.
-    headers = dict(FileResponse("unused", filename=record["original_name"]).headers)
-    return StreamingResponse(
-        stream,
-        media_type=record["mime_type"],
-        headers={
-            "Content-Disposition": headers["content-disposition"],
-            "Content-Length": str(record["size_bytes"]),
-            "X-Content-Type-Options": "nosniff",
-        },
-        background=BackgroundTask(stream.close),
-    )
+def download(attachment_id: UUID, service: Service, inline: bool = False):
+    path, record = service.download_path(attachment_id)
+    headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'"}
+    mime = record["mime_type"]
+    if inline:
+        detected = inline_mime(path, record["source_type"])
+        if detected is not None:
+            # Only sniffed audio and images are shown inline; FileResponse serves Range requests.
+            return FileResponse(
+                path,
+                filename=record["original_name"],
+                media_type=detected,
+                content_disposition_type="inline",
+                headers=headers,
+            )
+    return FileResponse(path, filename=record["original_name"], media_type=mime, headers=headers)

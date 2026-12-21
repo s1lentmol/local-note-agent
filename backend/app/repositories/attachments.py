@@ -15,7 +15,7 @@ class AttachmentsRepository:
 
     def download(self, attachment_id):
         return self.conn.execute(
-            """SELECT a.* FROM attachments a JOIN sources s ON s.id=a.source_id
+            """SELECT a.*, s.type AS source_type FROM attachments a JOIN sources s ON s.id=a.source_id
                JOIN notes n ON n.id=s.note_id WHERE a.id=%s AND n.deleted_at IS NULL""",
             (attachment_id,),
         ).fetchone()

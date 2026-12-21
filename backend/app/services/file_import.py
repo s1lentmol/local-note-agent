@@ -142,13 +142,24 @@ class FileImportService:
         return note_id
 
     def download(self, attachment_id):
-        with self.database.transaction() as conn:
-            record = AttachmentsRepository(conn).download(attachment_id)
-        if record is None:
-            raise NoteError("attachment_not_found", "Вложение не найдено.")
+        record = self.download_record(attachment_id)
         path = Storage(self.settings.data_dir).path(record["storage_key"])
         try:
             stream = path.open("rb")
         except (FileNotFoundError, IsADirectoryError):
             raise NoteError("attachment_not_found", "Вложение не найдено.") from None
         return stream, record
+
+    def download_record(self, attachment_id):
+        with self.database.transaction() as conn:
+            record = AttachmentsRepository(conn).download(attachment_id)
+        if record is None:
+            raise NoteError("attachment_not_found", "Вложение не найдено.")
+        return record
+
+    def download_path(self, attachment_id):
+        record = self.download_record(attachment_id)
+        path = Storage(self.settings.data_dir).path(record["storage_key"])
+        if not path.is_file():
+            raise NoteError("attachment_not_found", "Вложение не найдено.")
+        return path, record

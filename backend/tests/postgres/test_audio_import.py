@@ -107,6 +107,16 @@ def test_audio_extract_process_search_original(audio_system, db, monkeypatch, co
         assert note["source"]["type"] == "audio"
         assert note["ingestion_status"] == "queued"
         assert client.get(download).content == original
+        attached = client.get(download)
+        assert attached.headers["content-disposition"].startswith("attachment")
+        inline = client.get(download, params={"inline": 1})
+        expected = {"ogg": "audio/ogg", None: "audio/wav", "mp3": "audio/mpeg"}[container]
+        assert inline.headers["content-type"].startswith(expected)
+        assert inline.headers["content-disposition"].startswith("inline")
+        assert inline.headers["accept-ranges"] == "bytes"
+        assert inline.content == original
+        part = client.get(download, params={"inline": 1}, headers={"Range": "bytes=2-5"})
+        assert part.status_code == 206 and part.content == original[2:6]
 
         run = runner(jobs, CheckedTranscriber(settings.database_url, original))
         assert run.run_once()
