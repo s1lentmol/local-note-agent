@@ -9,6 +9,7 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, Update
 
+from app.bot.formatting import telegram_text_chunks
 from app.errors import ProcessingError
 from app.repositories.sources import TelegramDelivery
 from app.services.file_import import infer_source_type, text_filename
@@ -110,12 +111,14 @@ class TelegramDocuments:
         try:
             cached = await self.run_sync(self.voice_chat.chat.delivered, delivery)
             if cached is not None:
-                await message.answer(cached.text)
+                for chunk in telegram_text_chunks(cached.text):
+                    await message.answer(chunk)
                 return
             with ExitStack() as stack:
                 item = await self._download(stack, bot, update_id, message)
                 if item.error is not None:
                     raise item.error
+                await self._voice_notice(message)
                 response = await self.run_sync(
                     self.voice_chat.reply, item.stream, item.name, item.delivery, delivery
                 )
@@ -124,7 +127,18 @@ class TelegramDocuments:
             reply = exc.message
         except Exception:
             reply = "Не удалось обработать голосовое сообщение. Повторите отправку."
-        await message.answer(reply)
+        for chunk in telegram_text_chunks(reply):
+            await message.answer(chunk)
+
+    async def _voice_notice(self, message):
+        seconds = message.voice.duration or 0
+        try:
+            await message.answer(
+                f"Распознаю голосовое ({seconds} с). Это может занять несколько минут, "
+                "ответ придёт отдельным сообщением."
+            )
+        except Exception:
+            pass
 
     async def _flush(self, bot, key, group):
         try:

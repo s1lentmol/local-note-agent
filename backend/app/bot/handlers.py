@@ -4,6 +4,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, Update
 
 from app.bot.documents import TelegramDocuments
+from app.bot.formatting import telegram_text_chunks
 from app.dto import ChatRequest, TextNoteCreate
 from app.repositories.sources import TelegramDelivery
 from app.services.chat import ChatError, ChatService, TelegramChatDelivery
@@ -53,7 +54,7 @@ async def save_text(
         return
     # The synchronous application call has exited its transaction (commit included).
     # A Telegram reply failure does not undo the committed note; delivery is idempotent.
-    await message.answer(f"Заметка сохранена: {note.id}")
+    await message.answer(f"Заметка сохранена: «{note.title}»\nID: {note.id}")
 
 
 async def chat_text(message: Message, event_update: Update, bot: Bot, chat: ChatService):
@@ -68,7 +69,8 @@ async def chat_text(message: Message, event_update: Update, bot: Bot, chat: Chat
     except Exception:
         await message.answer("Не удалось ответить. Отправьте вопрос повторно.")
         return
-    await message.answer(response.text)
+    for chunk in telegram_text_chunks(response.text):
+        await message.answer(chunk)
 
 
 def create_dispatcher(

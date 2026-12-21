@@ -7,6 +7,7 @@ import pytest
 from aiogram import Bot
 
 from app.bot import __main__ as entry
+from app.bot.formatting import telegram_text_chunks
 from app.bot.handlers import create_dispatcher
 from app.bot.settings import BotSettings
 from app.config import Settings
@@ -15,7 +16,7 @@ from tests.telegram_fixtures import RecordingSession, forwarded, update
 
 def test_dispatch_text_and_unsupported():
     notes = Mock()
-    notes.create.return_value = SimpleNamespace(id="saved")
+    notes.create.return_value = SimpleNamespace(id="saved", title="Тема")
     session = RecordingSession()
 
     async def scenario():
@@ -45,7 +46,7 @@ def test_dispatch_text_and_unsupported():
     assert request.text == "  Заголовок\nТекст  "
     assert request.title is None
     assert notes.create.call_args.kwargs["delivery"].bot_id == 123
-    assert len(session.sent) == 1 and session.sent[0].text == "Заметка сохранена: saved"
+    assert len(session.sent) == 1 and session.sent[0].text == "Заметка сохранена: «Тема»\nID: saved"
     assert session.closed
 
 
@@ -72,7 +73,7 @@ def test_cancel_waits_for_database_thread():
         entered.set()
         assert release.wait(5)
         finished.set()
-        return SimpleNamespace(id="saved")
+        return SimpleNamespace(id="saved", title="Тема")
 
     async def scenario():
         bot = Bot("123:test-synthetic", session=RecordingSession())
@@ -150,7 +151,7 @@ def test_real_polling_shutdown_drains_save_before_pool_close(monkeypatch):
         entered.set()
         assert release.wait(5)
         finished.set()
-        return SimpleNamespace(id="saved")
+        return SimpleNamespace(id="saved", title="Тема")
 
     dispatcher = create_dispatcher(SimpleNamespace(create=save), Mock())
 
@@ -213,3 +214,19 @@ def test_readiness_requires_get_me_and_no_webhook(monkeypatch, tmp_path, webhook
     bot.get_webhook_info.assert_awaited_once()
     bot.delete_webhook.assert_not_called()
     assert not ready.exists()
+
+
+def test_long_chat_reply_is_split_for_telegram():
+    chat = Mock()
+    chat.reply.return_value = SimpleNamespace(text="я" * 5000, operations=[])
+    session = RecordingSession()
+
+    async def scenario():
+        bot = Bot("123:test-synthetic", session=session)
+        await create_dispatcher(Mock(), chat).feed_update(bot, update(7, text="Дай длинный ответ"))
+        await bot.session.close()
+
+    asyncio.run(scenario())
+    assert [item.text for item in session.sent] == ["я" * 4096, "я" * 904]
+    chunks = telegram_text_chunks("😀" * 2050)
+    assert [len(chunk.encode("utf-16-le")) // 2 for chunk in chunks] == [4096, 4]
