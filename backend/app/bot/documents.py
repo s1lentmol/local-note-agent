@@ -177,9 +177,13 @@ class TelegramDocuments:
             pass
 
     async def _download(self, stack, bot, update_id, message):
-        media = message.voice or message.audio or message.document
-        name = getattr(media, "file_name", None)
-        mime = media.mime_type
+        if message.photo:
+            media = message.photo[-1]
+            name, mime = f"photo-{message.message_id}.jpg", "image/jpeg"
+        else:
+            media = message.voice or message.audio or message.document
+            name = getattr(media, "file_name", None)
+            mime = media.mime_type
         metadata = {}
         if message.media_group_id:
             metadata["media_group_id"] = message.media_group_id

@@ -19,12 +19,14 @@ from typing import Any
 from app.enrichment import ENRICHMENT_ERRORS
 from app.errors import ProcessingError
 from app.extractors.audio import AUDIO_ERRORS
+from app.extractors.media import IMAGE_ERRORS
+from app.extractors.pdf import PDF_ERRORS
 from app.extractors.text import TEXT_ERRORS
 from app.job_runner.settings import WorkerSettings
 from app.jobs_repository import Job, JobsRepository, Publication, StaleJob
 from app.model_clients.contracts import ModelClientError
 
-EXTRACT_ERRORS = TEXT_ERRORS | AUDIO_ERRORS
+EXTRACT_ERRORS = TEXT_ERRORS | AUDIO_ERRORS | IMAGE_ERRORS | PDF_ERRORS
 
 
 class HandlerContext:

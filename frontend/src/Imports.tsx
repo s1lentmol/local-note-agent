@@ -55,11 +55,13 @@ export function Upload() {
               name="files"
               multiple
               required
-              accept=".txt,.md,.markdown,.ogg,.oga,.opus,.wav,.mp3"
+              accept=".txt,.md,.markdown,.pdf,.jpg,.jpeg,.png,.ogg,.oga,.opus,.wav,.mp3"
             />
           </label>
           <p className="muted">
-            До 20 файлов. TXT и Markdown в UTF-8 — до 1 МиБ на файл и 10 МиБ всего.
+            До 20 файлов. TXT и Markdown в UTF-8 — до 1 МиБ на файл. PDF, JPEG и PNG
+            поддерживают распознавание русского и английского текста. Документы и изображения
+            вместе — до 10 МиБ. Один PDF можно загрузить отдельно до 50 МиБ.
             OGG/Opus, WAV и MP3 — по умолчанию до 50 МиБ аудио суммарно и 30 минут на запись.
           </p>
           <label>

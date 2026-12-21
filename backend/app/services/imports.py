@@ -86,7 +86,11 @@ class ImportsService:
         file_limit = MAX_FILES if scope is None else MAX_TELEGRAM_FILES
         if not 1 <= len(inputs) <= file_limit:
             raise ProcessingError("invalid_file_count", f"Загрузите от 1 до {file_limit} файлов.")
-        if sum(entry.size for entry in inputs if entry.source_type != "audio") > MAX_BATCH_BYTES:
+        single_pdf = len(inputs) == 1 and inputs[0].source_type == "pdf"
+        limit = self.files.settings.pdf_max_bytes if single_pdf else MAX_BATCH_BYTES
+        if sum(entry.size for entry in inputs if entry.source_type != "audio") > limit:
+            if single_pdf:
+                raise ProcessingError("file_too_large", "PDF превышает допустимый размер.")
             raise ProcessingError("batch_too_large", "Общий размер неаудиофайлов превышает 10 МиБ.")
         if (
             sum(entry.size for entry in inputs if entry.source_type == "audio")
