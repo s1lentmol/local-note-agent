@@ -86,12 +86,9 @@ make lint
 make test
 ```
 
-`make lint` проверяет lint и форматирование всего backend, включая прежний код.
-`make test` собирает тесты из `backend/tests`, кроме пяти прежних SQLite/ORM
-модулей, явно перечисленных в `PROTOTYPE_TESTS` в Makefile, и PostgreSQL-тестов
-(их запускает `make test-db`). Новые тестовые
-модули попадают в запуск автоматически. Проверка прежнего приложения
-с его зависимостями описана ниже и выполняется отдельным CI job.
+`make lint` проверяет lint и форматирование всего backend.
+`make test` запускает тесты из `backend/tests` без PostgreSQL-тестов
+(их запускает `make test-db`); новые тестовые модули попадают в запуск автоматически.
 Результаты проверок и ограничения реализации находятся в [плане](work-plan.md).
 
 ## PostgreSQL и API для разработки
@@ -127,65 +124,9 @@ COMPOSE_PROJECT_NAME=backend-check-unique NOTE_AGENT_PORT=18081 sh scripts/check
 если хотя бы один уже существует, и сохраняет их после остановки сервисов. Для повторного запуска
 выберите новое имя проекта. Модели и Telegram token для проверки не нужны.
 
-## Приложение-прототип и worker
-
-Для прежнего приложения установите `prototype` extra из того же lockfile:
-
-```sh
-uv sync --project backend --locked --python 3.11 --extra prototype
-```
-
-API и worker запускаются в двух терминалах с одинаковым абсолютным
-`NOTE_AGENT_DATA_DIR`. Ниже используется отдельный каталог тестовых данных;
-для существующих данных укажите их каталог. Порт 8001 отделён от Compose API.
-
-```sh
-export NOTE_AGENT_DATA_DIR=/tmp/local-note-prototype-dev
-uv run --directory backend --locked --extra prototype uvicorn app.main:app --host 127.0.0.1 --port 8001
-```
-
-```sh
-export NOTE_AGENT_DATA_DIR=/tmp/local-note-prototype-dev
-uv run --directory backend --locked --extra prototype python -m app.worker
-```
-
-Прототип использует SQLite и сам выполняет прежние Alembic-миграции при запуске.
-`Settings` сохраняет прежние параметры: `NOTE_AGENT_DATA_DIR`,
-`NOTE_AGENT_WHISPER_MODEL` (по умолчанию `base`), `NOTE_AGENT_OCR_LANGUAGE`
-(`rus+eng`), `NOTE_AGENT_KNOWLEDGE_ADAPTER` (путь `package.module:factory`),
-лимиты `NOTE_AGENT_IMAGE_MAX_BYTES`, `NOTE_AGENT_AUDIO_MAX_BYTES`,
-`NOTE_AGENT_AUDIO_MAX_SECONDS`, `NOTE_AGENT_IMAGE_MAX_PIXELS`,
-`NOTE_AGENT_TEXT_MAX_CHARS`, `NOTE_AGENT_HTML_MAX_BYTES`,
-`NOTE_AGENT_WEB_TIMEOUT_SECONDS`, `NOTE_AGENT_JOB_TIMEOUT_SECONDS` и CORS origins.
-API и worker должны использовать одинаковые значения.
-
-Для реального OCR нужен системный Tesseract с языками rus+eng.
-Для реального ASR отдельно подготовьте веса в каталоге модели прототипа:
-
-```sh
-uv run --directory backend --locked --extra prototype python -m app.prepare_models
-```
-
-Команда подготовки загружает веса по сети; обычный запуск API их не скачивает.
-Не используйте каталоги экспериментальных моделей для этих команд.
-
-Сбор и запуск backend-тестов без PostgreSQL, включая прежние тесты прототипа:
-
-```sh
-uv run --directory backend --locked --extra prototype pytest tests --ignore=tests/postgres --collect-only
-uv run --directory backend --locked --extra prototype pytest tests --ignore=tests/postgres
-```
-
-Модельные сценарии прежних тестов используют тестовые адаптеры/подмены;
-проверка реальных OCR/ASR не подменяется этим прогоном.
-`backend/requirements.lock` — исторический файл: установка, Docker и CI
-используют `uv.lock`. После работы с прототипом `make setup` возвращает
-минимальное окружение без extras.
-
 ## SQL-схема, пул и DTO
 
-Целевые модули — `app.postgres` и `app.dto`; старые `app.db` и `app.schemas`
-обслуживают прототип. Импорт модулей не открывает соединения. API не выполняет
+Модули — `app.postgres` и `app.dto`. Импорт модулей не открывает соединения. API не выполняет
 миграции. Перед первым запуском прикладных процессов:
 
 ```sh
@@ -232,7 +173,7 @@ NOTE_AGENT_TEST_DATABASE_URL=postgresql://user:password@127.0.0.1:5432/t02_tests
   uv run --directory backend --locked pytest tests/postgres
 ```
 
-`make test` проверяет целевой backend без PostgreSQL и prototype extra;
+`make test` проверяет backend без PostgreSQL;
 `make test-db` обязателен для схемы,
 мигратора и пула. CI выполняет обе команды. Полный локальный набор:
 
@@ -240,14 +181,13 @@ NOTE_AGENT_TEST_DATABASE_URL=postgresql://user:password@127.0.0.1:5432/t02_tests
 make lint
 make test
 make test-db
-uv run --directory backend --locked --extra prototype pytest tests --ignore=tests/postgres
 ```
 
 DTO описывают контракты; текстовый CRUD подключён в T03, остальные маршруты
 добавляются в соответствующих задачах. Идентичность
 embedding-профиля хранится в БД; адаптер и обработчик должны проверять её,
 не усекать векторы и не заменять модель молча. Проверки lease при публикации
-будут реализованы worker/processing задачами.
+выполняет `JobsRepository` (раздел T06).
 
 ## Модельные клиенты
 
@@ -273,8 +213,9 @@ Timeout задаётся в секундах для HTTP socket operations, не
 всего задания. Ограничения заданий остаются ответственностью worker.
 `LLM_OPTIONS` — JSON-объект параметров профиля; нельзя подменять им messages,
 model, tools, response_format, stream и max_tokens. Локальный проверенный Qwen
-использует `{"temperature":0,"seed":42,"reasoning_effort":"none"}`;
-по умолчанию reasoning option отсутствует. Для другого провайдера задайте его
+использует `{"temperature":0,"seed":42,"reasoning_effort":"none"}`
+(`seed` — только в smoke-команде ниже); Compose и `.env.example` задают
+`{"temperature":0,"reasoning_effort":"none"}`; в коде по умолчанию options пусты. Для другого провайдера задайте его
 собственные URL, model, key и options; наличие tools/JSON mode требует отдельного
 smoke. Автоматического cloud fallback, повторов и перенаправлений HTTP нет.
 Streaming и строгая JSON Schema не реализованы.
@@ -296,8 +237,8 @@ ArgumentsModel)`, где Pydantic-модель аргументов задаёт
 `/api/embed` получает `truncate=false`, фиксированный контекст; ответ обязан
 содержать ту же модель, нужное число векторов размерности 1024 и конечные числа.
 Норма должна отличаться от 1 не более чем на 0.01, затем корректируется до 1.
-`identity` включает модель и digest. При смене модели индекс должен перестраиваться
-в последующей задаче. Поддержка других embedding API не заявляется.
+`identity` включает модель и digest. Смена профиля при существующем индексе
+даёт ошибку публикации; автоматического перестроения индекса нет. Поддержка других embedding API не заявляется.
 
 Ошибки клиентов имеют безопасный `code`: `timeout`, `connection_failed`,
 `http_protocol_error` (в том числе неполный HTTP-ответ),
@@ -318,10 +259,13 @@ HTTP-процесса, не качество модели.
 скрипт ничего не скачивает и не копирует. FFmpeg/ffprobe должны быть в PATH.
 `ASR_RUNTIME`, `ASR_MODEL` обязательны для сервиса. Необязательны:
 `ASR_BIND=127.0.0.1`, `ASR_PORT=18082`, `ASR_RUNTIME_TIMEOUT=600`,
-`ASR_MAX_SECONDS=1800`, `ASR_MAX_BYTES=52428800`.
+`ASR_MAX_SECONDS=1800`, `ASR_MAX_BYTES=52428800`, `ASR_THREADS` (по умолчанию
+число ядер CPU). В профиле Polza (`compose.polza.yaml`) сервис использует
+`ggml-small-q5_1`: `model-init` скачивает её по `ASR_MODEL_URL` и сверяет
+`ASR_MODEL_SHA256`.
 Сервис последовательный (`HTTPServer`), без новой очереди; временные вход и PCM
 удаляются после запроса. P03-параметры whisper.cpp сохранены: auto language,
-6 threads, beam/best-of 5, temperature 0, temperature increment 0; `-nt` отсутствует,
+потоки по `ASR_THREADS`, beam/best-of 5, temperature 0, temperature increment 0; `-nt` отсутствует,
 внутреннее выравнивание включено, временные префиксы удаляются из stdout в памяти.
 Парсер языка рассчитан на проверенный whisper.cpp v1.9.5.
 
@@ -388,9 +332,10 @@ uv run --directory backend --locked python -m app.model_clients.smoke asr \
 
 ## CRUD текстовых заметок (T03)
 
-Целевое приложение `app.api_app:app` предоставляет только health и CRUD:
-`POST /api/v1/notes`, `GET /api/v1/notes`, `GET/PATCH/DELETE /api/v1/notes/{id}`.
-Прежний `app.main` и его маршруты остаются отдельным прототипом.
+Целевое приложение `app.api_app:app` подключает health, заметки, импорт файлов, подборки,
+поиск, чат и граф. Этот раздел описывает CRUD:
+`POST /api/v1/notes`, `GET /api/v1/notes`, `GET/PATCH/DELETE /api/v1/notes/{id}`,
+`POST /api/v1/notes/{id}/retry`.
 При заданном `NOTE_AGENT_DATABASE_URL` lifespan открывает пул PostgreSQL и
 закрывает его при остановке. Миграции обязательны **до** запуска API;
 приложение их не выполняет. При пустом URL доступен health, CRUD отвечает `503`.
@@ -419,7 +364,8 @@ curl 'http://127.0.0.1:8000/api/v1/notes?limit=20&offset=0&source_type=text&inge
 получает `ingestion_status=ready`. При `NOTE_AGENT_PROCESSING_ENABLED=true`
 в той же транзакции создаётся один `process`, статус обработки — `queued`.
 При выключенном флаге статус — `not_requested`, задание не создаётся.
-Фильтры списка: `source_type`, `ingestion_status`, `processing_status`;
+Фильтры списка: `source_type`, `ingestion_status`, `processing_status`; поиск по
+заголовку `q` (подстрока без учёта регистра, до 200 символов);
 порядок всегда `created_at DESC, id DESC`. `total` и страница читаются в одном
 снимке PostgreSQL. Лимит 1–100, offset неотрицательный.
 
@@ -437,7 +383,7 @@ DELETE блокирует заметку перед jobs, ставит `deleted_
 из CRUD и поиска. Подключённый PostgreSQL worker асинхронно удаляет оригиналы
 и производные данные. Повторный DELETE после ошибки возвращает тот же
 `cleanup` в очередь. Подробности — в разделе [T14](#t14-правка-удаление-и-очистка).
-Маршруты будущих функций не зарегистрированы. Ошибки имеют вид
+Ошибки имеют вид
 `{"error":{"code":"validation_error","message":"Некорректные параметры запроса."}}`;
 валидация — `422`, сбой БД во время запроса — `503`, неожиданная ошибка — `500`.
 
@@ -463,14 +409,11 @@ API. Все SQL-запросы находятся в repositories; ввод пе
 Для CRUD и SQL обязательна `make test-db`: она использует отдельный контейнер
 PostgreSQL/pgvector без volumes. Тесты включают исходный текст, rollback при
 сбое посреди записи, отмену jobs, фильтры/пагинацию и порядок блокировок.
-`make test`/`make lint` проверяют остальной целевой backend; старые тесты
-запускаются с `--extra prototype` по инструкции выше. Новых зависимостей,
-миграций и отдельных CI-команд для T03 не требуется.
+`make test`/`make lint` проверяют остальной backend.
 
 ## T06: последовательный PostgreSQL worker
 
-Отдельная точка входа — `app.postgres_worker`; прототип `app.worker` остаётся
-прежним. Схему нужно применить заранее командой мигратора из раздела SQL выше.
+Точка входа — `app.postgres_worker`. Схему нужно применить заранее командой мигратора из раздела SQL выше.
 Запускайте **один** экземпляр. Worker не читает `.env` и не запускает миграции.
 
 ```sh
@@ -590,8 +533,8 @@ CRUD сохраняет `processing_status=not_requested`, не обращает
 подготовьте доступную с хоста PostgreSQL/pgvector и примените миграции; URL
 Compose `@db:5432` с хоста недоступен (порт БД по умолчанию не опубликован).
 Порядок первого запуска остаётся: готовность БД → явные миграции → API/worker.
-Worker не включён в Compose; контейнерный доступ к модельному сервису в T08
-не проверяется и не подразумевается нативным smoke.
+В Compose worker работает отдельным сервисом `worker`; нативный smoke его не
+использует и контейнерный доступ к модельному сервису не проверяет.
 
 ```sh
 # Для всех нативных процессов используйте один URL подготовленной БД.
@@ -634,8 +577,9 @@ query prefix) сверяется с `embedding_profiles` перед вычисл
 T06 синхронизирует статусы process с заметкой: claim → processing,
 complete → ready, fail → failed с безопасной ошибкой, retry/recovery → queued.
 Ошибки модели/профиля отображаются как безопасный `handler_failed` без исходного
-exception, текста заметки или ответа провайдера. Summary/теги ещё не вычисляются;
-ready сейчас означает завершение подключённой части process (индекса).
+exception, текста заметки или ответа провайдера. Summary и теги вычисляются тем же
+обработчиком при `NOTE_AGENT_ENRICHMENT_ENABLED=true` (раздел T13); без него
+ready означает завершение индексирования.
 
 Команда backlog блокирует каждую заметку перед jobs, повторно проверяет ready
 и отсутствие удаления, пропускает активный process и failed заметки.
@@ -694,7 +638,6 @@ NOTE_AGENT_API_TARGET=http://127.0.0.1:18084 npm --prefix frontend run dev -- --
 вшитый в браузерный bundle; CORS для такого запуска не требуется.
 Не запускайте две команды dev одновременно на одном порту. Остановка — Ctrl-C.
 Навигация использует hash-маршруты: карточку можно открыть по прямой ссылке.
-Прототип и его способы запуска сохраняются.
 
 Воспроизводимая проверка типов и production-сборки (без frontend-тестов,
 согласно прямому указанию участника):
@@ -710,13 +653,13 @@ npm --prefix frontend run preview -- --port 5174 --strictPort
 Для ручной приёмки на тестовой БД: создать многострочный текст без заголовка,
 открыть карточку, изменить заголовок и текущий текст, проверить неизменность
 оригинала; отменить удаление, затем подтвердить его. Проверить пустой список,
-все три фильтра и пагинацию (нужно больше одной страницы заметок), ошибки при
+все три фильтра, поле поиска по заголовку и пагинацию (нужно больше одной страницы заметок), ошибки при
 недоступном API и повтор загрузки. Повторить основные действия на узком экране.
 После подключения T08 проверить queued/processing → ready/failed и ошибки
 обработки; у неактивной карточки/скрытой вкладки фоновых запросов быть не должно.
 При `NOTE_AGENT_PROCESSING_ENABLED=false` новый текст имеет `ready/not_requested`;
 при включённой обработке T08 — `ready/queued` с дальнейшими состояниями worker.
-Интерфейс отображает ответ API, не имитирует обработку и не предлагает кнопку retry.
+Интерфейс отображает ответ API, не имитирует обработку; повтор предлагается только для ошибки извлечения (кнопка «Повторить извлечение»).
 
 Production-результат — `frontend/dist`. При интеграции нужен статический
 сервер с proxy `/api` к `app.api_app`; Vite dev/preview предназначены для
@@ -834,7 +777,7 @@ uv run --directory backend --locked python -m app.bot
 webhook. Бот не удаляет webhook и не сбрасывает ожидающие updates.
 Обычный текст направляется в диалог T10. Пересланный текст сохраняется как заметка
 с provenance и дедупликацией доставки.
-Голос, файлы, подписи к медиа и редактирования сообщений здесь не обрабатываются.
+В этом разделе описаны только текст и пересылки; файлы и голос — в разделах T12 и T15, редактирования сообщений не обрабатываются.
 Whitelist и авторизации нет: все чаты используют общую базу.
 
 Для пересылок бот передаёт `title=None`. Общий `NotesService` выводит
@@ -978,7 +921,6 @@ Cleanup берёт ключи из attachments и удаляет только п
 make lint test
 sh scripts/test-postgres.sh -q -k note_lifecycle
 make test-db
-uv run --directory backend --locked --extra prototype pytest tests --ignore=tests/postgres
 ```
 
 SQL-сценарии используют отдельный PostgreSQL/pgvector, синтетические файлы
@@ -1043,7 +985,7 @@ NotesService по ID из пользовательской реплики, ре�
 |---|---:|---|
 | `CONTEXT_TOKENS` | 8192 | Бюджет входа и ответа, согласуйте с контекстом endpoint |
 | `RESPONSE_TOKENS` | 512 | `max_tokens` запроса чата, переопределяет `LLM_MAX_TOKENS` |
-| `MAX_RESPONSE_BYTES` | 3600 | UTF-8 лимит итогового ответа для обоих транспортов |
+| `MAX_RESPONSE_BYTES` | 16000 | UTF-8 лимит итогового ответа; Telegram делит длинный текст на сообщения по 4096 UTF-16 единиц |
 | `MAX_STEPS` | 4 | Вызовы модели за один ход, включая финальный |
 | `MAX_TOOL_CALLS` | 6 | Суммарный лимит вызовов инструментов за ход |
 | `HISTORY_MESSAGES` | 40 | Сколько строк истории читать; неполные ходы отбрасываются |
@@ -1128,20 +1070,13 @@ Storage сохраняет исходные байты до открытия SQL
 
 Нативные API и worker используют одинаковый абсолютный `NOTE_AGENT_DATA_DIR`.
 В Compose оригиналы хранятся в `<compose-project>_originals-data`, `/app/data`
-доступен пользователю контейнера. Для запуска единственного worker в Compose
-с теми же БД и volume используйте отдельный терминал:
-
-```sh
-docker compose run --rm --no-deps api python -m app.postgres_worker
-```
-
-Не запускайте одновременно второй нативный worker для этой БД. API и worker
+доступен пользователю контейнера. В Compose единственный worker — сервис `worker` (`make up`).
+Не запускайте второй worker (нативный или `docker compose run`) для той же БД. API и worker
 должны получать одинаковое значение processing_enabled. Тесты входят в постоянные
 `make lint test`, `make test-db` и `sh scripts/check-backend.sh`:
 
 ```sh
 sh scripts/test-postgres.sh -q -k file_import
-uv run --directory backend --locked --extra prototype pytest tests --ignore=tests/postgres
 ```
 
 SQL-сценарии используют изолированный PostgreSQL/pgvector и временный Storage;
@@ -1164,8 +1099,7 @@ curl --fail 'http://127.0.0.1:8000/api/v1/collections/COLLECTION_UUID?limit=20&o
 ```
 
 В multipart можно указать `collection_title` для новой подборки или
-`collection_id` для существующей. Если оба поля опущены, создаётся отдельная
-подборка «Импорт ДД.ММ.ГГГГ» с датой UTC. HTTP-лимиты: 20 файлов и 10 МиБ
+`collection_id` для существующей. Если оба поля опущены, подборка не создаётся. HTTP-лимиты: 20 файлов и 10 МиБ
 файловых данных, плюс до 128 КиБ для multipart-обёртки. Прежний лимит каждого
 файла применяется отдельно. Для аудио в пачке действует дополнительный бюджет из T15.
 Если загружен только один PDF, для него действует лимит T18.
@@ -1218,7 +1152,10 @@ Telegram document используют расширения `.ogg`, `.oga`, `.op
 диалог T16 после ASR, без автоматического импорта.
 PyAV проверяет контейнер, аудиопоток, кодек и декодированную длительность.
 Поддерживаются OGG/Opus, PCM WAV и MP3. Download отдаёт исходные байты
-с исходным именем, а перед вызовом ASR worker проверяет оригинал вне SQL.
+с исходным именем; для аудио `GET /attachments/{id}/download?inline=1` отдаёт файл
+с `Content-Disposition: inline`, типом по сигнатуре (OGG, WAV, MP3) и поддержкой
+Range (`206`), так работает плеер в карточке. Для остальных вложений параметр
+игнорируется, а перед вызовом ASR worker проверяет оригинал вне SQL.
 Native ASR и worker запускаются отдельно по инструкциям T07 и T11.
 При смешанной загрузке к бюджету T12 в 10 МиБ для неаудиофайлов добавляется
 отдельный суммарный бюджет аудио с тем же значением, что и лимит на один аудиофайл.
@@ -1227,9 +1164,8 @@ Native ASR и worker запускаются отдельно по инструк
 `NOTE_AGENT_AUDIO_MAX_SECONDS=1800`, `NOTE_AGENT_TEXT_MAX_CHARS=100000`.
 Применяйте одинаковые настройки приложения к API, боту и worker. При изменении
 лимитов согласуйте их с `ASR_MAX_BYTES` клиента и сервиса и `ASR_MAX_SECONDS`
-нативного сервиса. Для worker задайте `ASR_BASE_URL`. Для Compose worker можно
-передать окружение через `docker compose run -e ASR_BASE_URL=... --rm --no-deps
-api python -m app.postgres_worker`; адрес должен быть доступен из контейнера.
+нативного сервиса. Для нативного worker задайте `ASR_BASE_URL`; в Compose он уже
+задан (`http://asr:18082`).
 `ASR_TIMEOUT` ограничивает HTTP-операции, `NOTE_AGENT_PG_WORKER_TIMEOUT_SECONDS`
 — полное задание. Оба по умолчанию 600 секунд. При медленном runtime задайте
 worker запас на декодирование и запуск процесса.
@@ -1291,8 +1227,13 @@ uv run --directory backend --locked python -m app.bot
 до вызова модели. Для большинства сценариев достаточно стандартных 8192.
 При длинном транскрипте лимит входа диалога может быть меньше лимита импорта T15.
 
-`operations` возвращает только committed записи: `type`, `id`; для add/remove
-`id` обозначает подборку, `note_id` — заметку. Веб показывает русское название
+`operations` возвращает только committed записи: `type`, `id`, `title`,
+`note_title`, `details`; для add/remove `id` обозначает подборку, `note_id` —
+заметку. Из этих полей сервер строит отчёт (для правки — строки «до → после»).
+Если провайдер вернул `tool_calls` текстом в DSML-разметке, клиент генерации
+восстанавливает их; неразбираемый блок даёт `503`. При единственном совпадении
+по описанию сервер один раз повторяет запрос с подсказкой, при сбое повтора
+возвращается первый ответ модели. Веб показывает русское название
 действия и ссылки на карточки. Отчёт о записи формирует сервер. Ошибка инструмента
 передаётся модели в `error`; без committed операции сообщение об успехе не
 публикуется. NO_EVIDENCE применяется к пустому поиску, не к записи/уточнению.
@@ -1393,7 +1334,7 @@ score и возрастанию UUID. Общий граф отдаёт прио�
 В веб-интерфейсе раздел «Граф» открывает общий граф. Ссылка «Окружение
 заметки» в карточке с готовым текстом открывает её прямых соседей. Список
 «Подборка» ограничивает оба режима, а клик по узлу открывает карточку. Экран
-запрашивает до 20 узлов.
+запрашивает до 20 узлов. Компоненты связности раскладываются отдельными блоками.
 
 ```sh
 sh scripts/test-postgres.sh -q -k test_graph
