@@ -210,7 +210,7 @@ def test_audio_size_and_mixed_batch(audio_system, db):
             ("audio",),
             ("text_file",),
         ]
-        assert db.execute("SELECT count(*) FROM collection_notes").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM collection_notes").fetchone() == (0,)
     reduced = settings.model_copy(update={"audio_max_bytes": 4})
     with TestClient(create_app(reduced)) as client:
         response = client.post(
@@ -359,7 +359,7 @@ def test_telegram_audio_delivery_commit_and_provenance(audio_system, db):
     ).fetchall() == [("file_too_large",), ("telegram_file_too_large",)]
     assert db.execute("SELECT count(*) FROM import_items").fetchone() == (6,)
     assert db.execute("SELECT count(*) FROM jobs").fetchone() == (4,)
-    assert db.execute("SELECT count(*) FROM collection_notes").fetchone() == (4,)
+    assert db.execute("SELECT count(*) FROM collection_notes").fetchone() == (0,)
 
     run = runner(jobs, CheckedTranscriber(settings.database_url, original))
     while run.run_once():

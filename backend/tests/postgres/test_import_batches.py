@@ -237,7 +237,8 @@ def test_limits_invalid_and_automatic_collection(client, test_settings, db):
     detail = get(client, "/imports/" + result.json()["batch_id"])
     assert (detail["status"], detail["succeeded"], detail["failed"]) == ("failed", 0, 1)
     assert detail["items"][0]["error"]["code"] == "empty_file"
-    assert get(client, "/collections/" + detail["collection_id"])["title"].startswith("Импорт ")
+    assert detail["collection_id"] is None
+    assert db.execute("SELECT count(*) FROM collections").fetchone() == (0,)
 
 
 def test_rollback_compensates_originals_and_isolates_item(client, test_settings, db, monkeypatch):
@@ -277,7 +278,7 @@ def test_rollback_compensates_originals_and_isolates_item(client, test_settings,
     state = get(client, "/imports/" + accepted.json()["batch_id"])
     assert state["items"][0]["error"]["code"] == "file_import_failed"
     assert state["items"][1]["status"] == "queued"
-    assert counts(db) == (1, 1, 1, 1, 2)
+    assert counts(db) == (1, 1, 0, 1, 2)
     assert [path.read_bytes() for path in originals(test_settings)] == [b"second"]
 
 
@@ -364,8 +365,8 @@ def test_telegram_documents_groups_replays_and_scopes(test_settings, db):
         ("123:43", "group:same", 1),
         ("456:42", "group:same", 1),
     ]
-    assert counts(db) == (5, 5, 5, 5, 7)
-    assert db.execute("SELECT count(*) FROM collection_notes").fetchone() == (5,)
+    assert counts(db) == (5, 5, 0, 5, 7)
+    assert db.execute("SELECT count(*) FROM collection_notes").fetchone() == (0,)
     assert db.execute(
         "SELECT status, error->>'code' FROM import_items WHERE note_id IS NULL ORDER BY 2"
     ).fetchall() == [("failed", "file_too_large"), ("failed", "unsupported_format")]
@@ -398,13 +399,13 @@ def test_concurrent_telegram_admission_only_commits_once(test_settings, db, monk
 
     with Database(test_settings.database_url) as database:
         asyncio.run(race(ImportsService(FileImportService(database, test_settings))))
-    assert counts(db) == (1, 1, 1, 1, 1)
+    assert counts(db) == (1, 1, 0, 1, 1)
     assert len(originals(test_settings)) == 1
 
 
 def test_telegram_polling_shutdown_flushes_before_closing(test_settings, db, monkeypatch):
     def require_commit(_):
-        assert counts(db) == (2, 2, 1, 1, 2)
+        assert counts(db) == (2, 2, 0, 1, 2)
 
     session = DocumentSession(on_send=require_commit)
     bot = Bot("123:synthetic", session=session)
@@ -446,7 +447,7 @@ def test_telegram_polling_shutdown_flushes_before_closing(test_settings, db, mon
 
     asyncio.run(scenario())
     assert session.closed
-    assert counts(db) == (2, 2, 1, 1, 2)
+    assert counts(db) == (2, 2, 0, 1, 2)
 
 
 def test_invalid_pdf_and_image_are_independent_failures(client, test_settings):

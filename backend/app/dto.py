@@ -206,7 +206,7 @@ class BatchImportFields(DTO):
 
 class ImportAccepted(DTO):
     batch_id: UUID
-    collection_id: UUID
+    collection_id: UUID | None
     item_ids: list[UUID]
 
 

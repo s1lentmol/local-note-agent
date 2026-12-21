@@ -47,7 +47,7 @@ export interface Page {
 export type ImportStatus = "queued" | "processing" | "done" | "failed";
 export interface ImportAccepted {
   batch_id: string;
-  collection_id: string;
+  collection_id: string | null;
   item_ids: string[];
 }
 export interface ImportDetail {

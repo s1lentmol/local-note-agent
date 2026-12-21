@@ -2,7 +2,6 @@
 
 from contextlib import ExitStack
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import BinaryIO
 
 from psycopg import OperationalError
@@ -179,8 +178,9 @@ class ImportsService:
             if collections.lock(fields.collection_id) is None:
                 raise missing_collection()
             return fields.collection_id
-        title = fields.collection_title or f"Импорт {datetime.now(UTC):%d.%m.%Y}"
-        return collections.create(title)["id"]
+        if not fields.collection_title:
+            return None
+        return collections.create(fields.collection_title)["id"]
 
     def get(self, batch_id):
         with self.database.transaction() as conn:

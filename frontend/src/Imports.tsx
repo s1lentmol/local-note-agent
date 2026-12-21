@@ -70,7 +70,7 @@ export function Upload() {
               value={destination}
               onChange={(event) => setDestination(event.target.value)}
             >
-              <option value="">Создать подборку по дате импорта</option>
+              <option value="">Без подборки</option>
               <option value="new">Создать подборку с названием</option>
               {collections.data?.map((collection) => (
                 <option key={collection.id} value={collection.id}>
