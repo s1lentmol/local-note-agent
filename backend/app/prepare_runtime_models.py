@@ -45,17 +45,19 @@ def checksum(path):
 
 
 def provision_asr(path):
+    url = os.environ.get("ASR_MODEL_URL") or ASR_URL
+    sha = os.environ.get("ASR_MODEL_SHA256") or ASR_SHA
     if path.is_file():
-        if checksum(path) != ASR_SHA:
+        if checksum(path) != sha:
             raise ValueError("asr_checksum_mismatch")
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(".download")
     print("Preparing pinned ASR model", flush=True)
     try:
-        with urllib.request.urlopen(ASR_URL, timeout=120) as source, partial.open("wb") as target:
+        with urllib.request.urlopen(url, timeout=120) as source, partial.open("wb") as target:
             shutil.copyfileobj(source, target)
-        if checksum(partial) != ASR_SHA:
+        if checksum(partial) != sha:
             raise ValueError("asr_checksum_mismatch")
         partial.replace(path)
     finally:

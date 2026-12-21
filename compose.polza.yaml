@@ -4,10 +4,18 @@ x-polza: &polza
   LLM_API_KEY: ${POLZA_API_KEY:?Set POLZA_API_KEY in the environment or an ignored env file}
   LLM_OPTIONS: ${POLZA_OPTIONS:-{"temperature":0}}
 
+x-asr-model: &asr-model /models/ggml-small-q5_1.bin
+
 services:
   model-init:
     environment:
       LOCAL_GENERATION: "false"
+      ASR_MODEL: *asr-model
+      ASR_MODEL_URL: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin
+      ASR_MODEL_SHA256: ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
+  asr:
+    environment:
+      ASR_MODEL: *asr-model
   api:
     environment: *polza
   worker:

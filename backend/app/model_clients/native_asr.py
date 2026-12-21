@@ -1,6 +1,7 @@
 """Native host only: FFmpeg validation and the pinned P03 whisper.cpp CLI."""
 
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -8,6 +9,13 @@ import wave
 from pathlib import Path
 
 from .contracts import ModelClientError, Transcript
+
+
+def cpu_threads():
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except AttributeError:
+        return max(1, os.cpu_count() or 1)
 
 
 def run(command, timeout):
@@ -113,7 +121,7 @@ class NativeWhisperTranscriber:
                     "-l",
                     "auto",
                     "-t",
-                    "6",
+                    str(int(os.environ.get("ASR_THREADS") or cpu_threads())),
                     "-bs",
                     "5",
                     "-bo",

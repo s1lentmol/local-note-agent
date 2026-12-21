@@ -420,3 +420,27 @@ def test_decoder_checks_actual_duration(tmp_path, monkeypatch):
     with pytest.raises(ModelClientError, match="invalid_audio_duration"):
         decode(tmp_path / "anything.txt", target, 1, 1)
     decode(tmp_path / "anything.txt", target, 1, 3)
+
+
+DSML_CONTENT = (
+    "Let me search.\n\n<\uff5cDSML\uff5ctool_calls>\n"
+    '<\uff5cDSML\uff5cinvoke name="search">\n'
+    '<\uff5cDSML\uff5cparameter name="query" string="true">рубежка</\uff5cDSML\uff5cparameter>\n'
+    "</\uff5cDSML\uff5cinvoke>\n</\uff5cDSML\uff5ctool_calls>"
+)
+
+
+def test_dsml_tool_calls_in_content_are_recovered():
+    client = OpenAITextGenerator(LLMSettings(), Transport(completion(DSML_CONTENT)))
+    result = client.chat([], [Tool("search", "", Args)])
+    assert result.finish_reason == "tool_calls"
+    assert result.tool_calls[0].name == "search"
+    assert result.tool_calls[0].arguments == {"query": "рубежка"}
+
+
+def test_unparseable_dsml_is_never_an_answer():
+    client = OpenAITextGenerator(
+        LLMSettings(), Transport(completion("<\uff5cDSML\uff5ctool_calls> broken"))
+    )
+    with pytest.raises(ModelClientError, match="invalid_generation"):
+        client.chat([], [Tool("search", "", Args)])

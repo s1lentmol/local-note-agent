@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 class ChatSettings(BaseModel):
     context_tokens: int = Field(default=8192, ge=2048, le=131072)
     response_tokens: int = Field(default=512, ge=1, le=8192)
-    max_response_bytes: int = Field(default=3600, ge=128, le=4096)
+    max_response_bytes: int = Field(default=16000, ge=128, le=32000)
     max_steps: int = Field(default=4, ge=1, le=16)
     max_tool_calls: int = Field(default=6, ge=1, le=32)
     history_messages: int = Field(default=40, ge=1, le=256)

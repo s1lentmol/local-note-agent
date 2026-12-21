@@ -1,5 +1,7 @@
 import json
+import re
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -35,6 +37,45 @@ class WireChoice(WireModel):
 
 class WireResponse(WireModel):
     choices: list[WireChoice] = Field(min_length=1, max_length=1)
+
+
+DSML_BLOCK = re.compile(
+    r"<\uff5cDSML\uff5ctool_calls>(.*?)(?:</\uff5cDSML\uff5ctool_calls>|$)", re.S
+)
+DSML_INVOKE = re.compile(
+    r"<\uff5cDSML\uff5cinvoke\s+name=\"([^\"]+)\">(.*?)</\uff5cDSML\uff5cinvoke>", re.S
+)
+DSML_PARAM = re.compile(
+    r"<\uff5cDSML\uff5cparameter\s+name=\"([^\"]+)\"(?:\s+string=\"(true|false)\")?>"
+    r"(.*?)</\uff5cDSML\uff5cparameter>",
+    re.S,
+)
+
+
+def parse_dsml_calls(content):
+    """Recover tool calls that a provider returned as DSML text inside content.
+
+    Returns a list of (name, arguments-json) or None when the content has no
+    complete DSML block; a partial/garbled block is never executed.
+    """
+    if not isinstance(content, str) or "DSML" not in content:
+        return None
+    block = DSML_BLOCK.search(content)
+    if not block:
+        return None
+    result = []
+    for name, body in DSML_INVOKE.findall(block[1]):
+        args = {}
+        for key, is_string, value in DSML_PARAM.findall(body):
+            if is_string == "false":
+                try:
+                    args[key] = json.loads(value)
+                except ValueError:
+                    return None
+            else:
+                args[key] = value
+        result.append((name, json.dumps(args, ensure_ascii=False)))
+    return result or None
 
 
 def wire(message: Message):
@@ -92,7 +133,21 @@ class OpenAITextGenerator:
             msg = choice.message
             calls = []
             ids = set()
-            for call in msg.tool_calls or []:
+            wire_calls = msg.tool_calls or []
+            recovered = False
+            if not wire_calls:
+                parsed = parse_dsml_calls(msg.content)
+                if parsed:
+                    wire_calls = [
+                        WireCall(
+                            id="dsml_" + uuid4().hex,
+                            type="function",
+                            function=WireFunction(name=name, arguments=arguments),
+                        )
+                        for name, arguments in parsed
+                    ]
+                    recovered = True
+            for call in wire_calls:
                 function = call.function
                 if call.type != "function" or function.name not in by_name or call.id in ids:
                     raise ValueError()
@@ -108,11 +163,15 @@ class OpenAITextGenerator:
                 calls.append(ToolCall(id=call.id, name=function.name, arguments=args))
                 ids.add(call.id)
             content = msg.content
+            finish_reason = "tool_calls" if recovered else choice.finish_reason
             if not calls and (not isinstance(content, str) or not content.strip()):
                 raise ValueError()
-            if bool(calls) != (choice.finish_reason == "tool_calls"):
+            if bool(calls) != (finish_reason == "tool_calls"):
                 raise ValueError()
-            return Generation(content=content, tool_calls=calls, finish_reason=choice.finish_reason)
+            if not calls and "DSML" in content:
+                # Unparseable tool-call markup is never a user-facing answer.
+                raise ValueError()
+            return Generation(content=content, tool_calls=calls, finish_reason=finish_reason)
         except (KeyError, TypeError, ValueError, ValidationError):
             raise ModelClientError("invalid_generation") from None
 
