@@ -1,5 +1,6 @@
 """Read the text layer first, rendering only pages that need OCR."""
 
+import unicodedata
 from contextlib import closing
 from math import ceil
 from pathlib import Path
@@ -11,9 +12,13 @@ from app.extractors.text import text_error, validate_text
 PDF_ERRORS = {"invalid_pdf": "Не удалось прочитать PDF. Проверьте файл и защиту паролем."}
 
 
+def clean_layer(text):
+    return "".join(char for char in text if char in "\n\r\t" or unicodedata.category(char) != "Cc")
+
+
 def page_text(page, settings):
     with closing(page.get_textpage()) as layer:
-        text = layer.get_text_bounded().strip()
+        text = clean_layer(layer.get_text_bounded()).strip()
     if text:
         return text
 
