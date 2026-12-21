@@ -85,6 +85,7 @@ function AddNote({
           source_type: "",
           ingestion_status: "",
           processing_status: "",
+          q: "",
         },
         signal,
       ),

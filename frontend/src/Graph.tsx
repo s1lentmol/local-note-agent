@@ -12,6 +12,51 @@ interface GraphProps {
 
 const limit = 20;
 
+const cell = 150;
+const gap = 60;
+
+function layoutComponents(graph: cytoscape.Core) {
+  const components = graph
+    .elements()
+    .components()
+    .sort((a, b) => b.nodes().length - a.nodes().length);
+  const sides = components.map((c) => {
+    const n = c.nodes().length;
+    return n === 1 ? cell : cell * Math.max(2, Math.ceil(Math.sqrt(n) * 1.3));
+  });
+  const area = sides.reduce((sum, side) => sum + (side + gap) ** 2, 0);
+  const rowWidth = Math.max((sides[0] ?? cell) + gap, Math.sqrt(area) * 1.4);
+  let x = 0;
+  let y = 0;
+  let rowHeight = 0;
+  components.forEach((component, i) => {
+    const side = sides[i];
+    if (x > 0 && x + side + gap > rowWidth) {
+      x = 0;
+      y += rowHeight;
+      rowHeight = 0;
+    }
+    const n = component.nodes().length;
+    const box = { x1: x, y1: y, w: side, h: side };
+    if (n === 1) {
+      component.nodes()[0].position({ x: x + side / 2, y: y + side / 2 });
+    } else {
+      component
+        .layout({
+          name: n <= 3 ? "circle" : "cose",
+          boundingBox: box,
+          padding: 30,
+          animate: false,
+          nodeDimensionsIncludeLabels: true,
+        } as cytoscape.LayoutOptions)
+        .run();
+    }
+    x += side + gap;
+    rowHeight = Math.max(rowHeight, side + gap);
+  });
+  graph.fit(undefined, 50);
+}
+
 export function Graph({ noteId, onOpenNote }: GraphProps) {
   const [collectionId, setCollectionId] = useState("");
   const collections = useResource("collections", api.collections, () => false);
@@ -36,7 +81,6 @@ export function Graph({ noteId, onOpenNote }: GraphProps) {
         })),
         ...graphData.edges.map((edge) => ({ data: edge })),
       ],
-      layout: { name: "circle", padding: 62, animate: false },
       maxZoom: 2,
       minZoom: 0.2,
       style: [
@@ -70,6 +114,7 @@ export function Graph({ noteId, onOpenNote }: GraphProps) {
         },
       ],
     });
+    layoutComponents(graph);
     graph.on("tap", "node", (event) => openNote.current(event.target.id()));
     return () => graph.destroy();
   }, [graphData, noteId]);
