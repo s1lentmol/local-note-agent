@@ -190,6 +190,7 @@ class NoteListQuery(DTO):
     source_type: SourceType | None = None
     ingestion_status: IngestionStatus | None = None
     processing_status: ProcessingStatus | None = None
+    q: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
 
 
 class BatchImportFields(DTO):

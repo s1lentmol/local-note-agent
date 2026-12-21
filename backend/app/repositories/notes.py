@@ -50,6 +50,10 @@ class NotesRepository:
             if value is not None:
                 clauses.append(column + " = %s")
                 params.append(value)
+        if query.q:
+            clauses.append("n.title ILIKE %s ESCAPE '\\'")
+            escaped = query.q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            params.append(f"%{escaped}%")
         if collection_id is not None:
             clauses.append(
                 "EXISTS (SELECT 1 FROM collection_notes cn "

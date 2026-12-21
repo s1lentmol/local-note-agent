@@ -197,6 +197,21 @@ def test_list_filters_pagination_stable_order(service, db, client):
     assert service.list(NoteListQuery(ingestion_status="failed")).total == 0
 
 
+def test_list_title_search_escapes_wildcards(service, client):
+    for title in ("Отчёт за 100% год", "Отчёт_за год", "Другая заметка", "back\\slash"):
+        create(service, "текст", title=title)
+    assert service.list(NoteListQuery(q="отчёт")).total == 2
+    assert service.list(NoteListQuery(q="  ДРУГАЯ ")).total == 1
+    assert service.list(NoteListQuery(q="100%")).total == 1
+    assert service.list(NoteListQuery(q="%")).total == 1
+    assert service.list(NoteListQuery(q="т_за")).total == 1
+    assert service.list(NoteListQuery(q="\\")).total == 1
+    assert service.list(NoteListQuery(q="нет такой")).total == 0
+    page = client.get("/api/v1/notes", params={"q": "заметка"}).json()
+    assert [item["title"] for item in page["items"]] == ["Другая заметка"]
+    assert client.get("/api/v1/notes", params={"q": "x" * 201}).status_code == 422
+
+
 @pytest.mark.parametrize(
     "body",
     [
