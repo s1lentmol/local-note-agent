@@ -83,7 +83,17 @@ function List() {
     source_type: "",
     ingestion_status: "",
     processing_status: "",
+    q: "",
   });
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery((q) =>
+        q.q === search.trim() ? q : { ...q, offset: 0, q: search.trim() },
+      );
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const { data, error, loading, refresh } = useResource(
     JSON.stringify(query),
     (signal) => api.list(query, signal),
@@ -101,7 +111,8 @@ function List() {
   const filtered = !!(
     query.source_type ||
     query.ingestion_status ||
-    query.processing_status
+    query.processing_status ||
+    query.q
   );
   return (
     <>
@@ -116,6 +127,16 @@ function List() {
         </a>
       </div>
       <section className="filters" aria-label="Фильтры заметок">
+        <label className="search">
+          Поиск по заголовку
+          <input
+            type="search"
+            value={search}
+            maxLength={200}
+            placeholder="Часть названия заметки"
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
         <label>
           Источник
           <select
@@ -530,7 +551,7 @@ function Detail({ id }: { id: string }) {
                 </section>
               )}
               <section>
-                <h2>Текущий текст</h2>
+                <h2>Текст</h2>
                 {note.extracted_text !== null ? (
                   <div className="full-text">{note.extracted_text}</div>
                 ) : (
@@ -541,36 +562,45 @@ function Detail({ id }: { id: string }) {
               </section>
               {(note.summary || note.tags.length > 0 || note.category || note.entities.length > 0) && (
                 <section aria-label="Автоматические метаданные">
-                  <h2>Обогащение</h2>
-                  {note.summary && <p className="full-text">{note.summary}</p>}
-                  {note.tags.length > 0 && <p>Теги: {note.tags.join(", ")}</p>}
-                  {note.category && <p>Категория: {note.category}</p>}
-                  {note.entities.length > 0 && <p>Сущности: {note.entities.join(", ")}</p>}
+                  <details>
+                    <summary>Выжимка</summary>
+                    {note.summary && <p className="full-text">{note.summary}</p>}
+                    {note.tags.length > 0 && <p>Теги: {note.tags.join(", ")}</p>}
+                    {note.category && <p>Категория: {note.category}</p>}
+                    {note.entities.length > 0 && <p>Сущности: {note.entities.join(", ")}</p>}
+                  </details>
                 </section>
               )}
-              <section className="original">
-                <h2>Оригинал</h2>
-                {note.source.original_text !== null ? (
-                  <div className="full-text">{note.source.original_text}</div>
-                ) : (
-                  <>
-                    {note.attachments.length === 0 && (
-                      <p className="muted">Текстового оригинала у этого источника нет.</p>
-                    )}
-                    {note.source.original_url && (
-                      <p className="full-text">
-                        Исходная ссылка: {note.source.original_url}
-                      </p>
-                    )}
-                    {note.attachments.map((file) => (
-                      <p key={file.id}>
+              {note.attachments.length > 0 && (
+                <section className="original">
+                  <h2>Исходный файл</h2>
+                  {note.attachments.map((file) => (
+                    <div key={file.id}>
+                      {note.source.type === "audio" && (
+                        <audio
+                          controls
+                          preload="none"
+                          src={`${file.download_url}?inline=1`}
+                          style={{ display: "block", width: "100%", marginBottom: "0.5rem" }}
+                        />
+                      )}
+                      <details>
+                        <summary>Файл</summary>
+                        {note.source.type === "image" && (
+                          <img
+                            src={`${file.download_url}?inline=1`}
+                            alt={file.original_name}
+                            loading="lazy"
+                            style={{ display: "block", maxWidth: "100%", margin: "0.5rem 0" }}
+                          />
+                        )}
                         <a href={file.download_url}>{file.original_name}</a> · {file.mime_type} ·{" "}
                         {file.size_bytes.toLocaleString("ru-RU")} байт
-                      </p>
-                    ))}
-                  </>
-                )}
-              </section>
+                      </details>
+                    </div>
+                  ))}
+                </section>
+              )}
             </>
           )}
         </article>
@@ -658,7 +688,7 @@ export function App() {
           )}
         </Fragment>
       </main>
-      <footer>Local Note · Заметки и состояния обработки</footer>
+      <footer>Local Note</footer>
     </>
   );
 }

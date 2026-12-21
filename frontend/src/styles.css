@@ -168,6 +168,9 @@ p {
   padding: 1.2rem;
   border-radius: 12px;
 }
+.filters .search {
+  grid-column: 1 / -1;
+}
 .toolbar {
   display: flex;
   justify-content: space-between;

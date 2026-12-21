@@ -22,7 +22,6 @@ export interface Note extends Omit<NoteItem, "source_type"> {
   source: {
     type: SourceType;
     original_text: string | null;
-    original_url: string | null;
     metadata: Record<string, unknown>;
   };
   extracted_text: string | null;
@@ -89,6 +88,7 @@ export interface Query {
   source_type: SourceType | "";
   ingestion_status: IngestionStatus | "";
   processing_status: ProcessingStatus | "";
+  q: string;
 }
 export class ApiError extends Error {
   constructor(
