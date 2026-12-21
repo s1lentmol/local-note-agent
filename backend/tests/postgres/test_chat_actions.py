@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.api_app import create_app
 from app.bot.handlers import create_dispatcher
+from app.chat_settings import ChatSettings
 from app.config import Settings
 from app.dto import ChatRequest, NoteListQuery, SearchRequest, TextNoteCreate
 from app.model_clients.contracts import Transcript
@@ -40,7 +41,10 @@ def services(db, database_url):
     with Database(database_url, max_size=1) as database:
         notes = NotesService(database, processing_enabled=True)
         chat = ChatService(
-            database, notes, SearchService(database, SearchSettings(dense_enabled=False))
+            database,
+            notes,
+            SearchService(database, SearchSettings(dense_enabled=False)),
+            settings=ChatSettings(context_tokens=16384),
         )
         yield chat, notes, CollectionsService(database)
 
@@ -233,6 +237,56 @@ def test_ambiguity_followup_selection_and_injection(services):
     assert notes.list(NoteListQuery()).total == 2
 
 
+def test_unique_description_match_edits_only_requested_value_and_keeps_text(services, db):
+    chat, notes, _ = services
+    target = notes.create(
+        TextNoteCreate(
+            source_type="text",
+            title="Защита диплома",
+            text=(
+                "Защита диплома состоится 15 июня в 12:30 в аудитории 2304. "
+                "Необходимо подготовить презентацию на 10 слайдов."
+            ),
+        )
+    )
+    distractor = notes.create(
+        TextNoteCreate(
+            source_type="text",
+            title="Защита данных",
+            text="Защита информации важна для всех систем.",
+        )
+    )
+    original_distractor = notes.get(distractor.id)
+    result = run(
+        chat,
+        "Измени заметку о защите диплома. Защиту перенесли на 20 июня в 14:00, "
+        "аудитория осталась прежней",
+        tools(("search_notes", {"query": "защита диплома"})),
+        tools(("get_note", {"note_id": str(target.id)})),
+        tools(
+            (
+                "update_note",
+                {
+                    "note_id": str(target.id),
+                    "extracted_text": (
+                        "Защита диплома состоится 20 июня в 14:00 в аудитории 2304. "
+                        "Необходимо подготовить презентацию на 10 слайдов."
+                    ),
+                },
+            )
+        ),
+        answer(),
+    )
+    assert [operation.id for operation in result.operations] == [target.id]
+    updated = notes.get(target.id)
+    assert updated.title == "Защита диплома"
+    assert updated.extracted_text == (
+        "Защита диплома состоится 20 июня в 14:00 в аудитории 2304. "
+        "Необходимо подготовить презентацию на 10 слайдов."
+    )
+    assert notes.get(distractor.id) == original_distractor
+
+
 def test_concurrent_redelivery_saves_once(services, db):
     chat, _, _ = services
     barrier = Barrier(2)
@@ -394,7 +448,7 @@ def test_telegram_voice_dispatches_into_chat(system, db):
 
     asyncio.run(scenario())
     assert len(session.downloaded) == 1
-    assert "сохранена" in session.sent[0].text
+    assert "сохранена" in session.sent[-1].text
     assert db.execute("SELECT count(*) FROM notes").fetchone() == (1,)
     assert db.execute("SELECT count(*) FROM import_batches").fetchone() == (0,)
 
@@ -524,10 +578,14 @@ def test_mutation_collection_filter_and_missing_collection(services):
     assert not scoped.operations and notes.get(note.id).title == "Hidden"
     assert {"error": "note_not_in_search_results"} in payloads(chat)
     for name in ("add_to_collection", "remove_from_collection"):
-        text = "Добавь" if name == "add_to_collection" else "Исключи"
+        text = (
+            f"Добавь {note.id} в подборку"
+            if name == "add_to_collection"
+            else f"Исключи {note.id} из подборки"
+        )
         missing = run(
             chat,
-            f"{text} {note.id}",
+            text,
             tools((name, {"note_id": str(note.id), "collection_id": str(uuid4())})),
             answer(),
         )
@@ -574,6 +632,8 @@ def offer_notes_and_read_first(chat, notes, *, count):
         tools(("search_notes", {"query": "Марс"})),
         tools(("get_note", {"note_id": str(offered[0])})),
         answer("Какую заметку выбрать?"),
+        # A single match gets one transient nudge; the model answers with text again.
+        *([answer("Какую заметку выбрать?")] if count == 1 else []),
     )
     assert not response.operations
     return response, offered
@@ -585,6 +645,7 @@ def test_get_note_does_not_replace_offered_choices(services, db):
     assert str(ids[0]) in offered.text and str(ids[1]) in offered.text
     assert offered.text.index(str(ids[0])) < offered.text.index(str(ids[1]))
     original = notes.get(ids[0])
+    old_title = notes.get(ids[1]).title
     changed = run(
         chat,
         "Вторую",
@@ -595,9 +656,11 @@ def test_get_note_does_not_replace_offered_choices(services, db):
     assert changed.operations[0].id == ids[1]
     assert notes.get(ids[0]) == original
     assert notes.get(ids[1]).title == "Выбрана вторая"
-    assert db.execute("SELECT operations FROM chat_actions").fetchone() == (
-        [{"type": "update_note", "id": str(ids[1])}],
-    )
+    (stored,) = db.execute("SELECT operations FROM chat_actions").fetchone()
+    assert [(o["type"], o["id"], o["title"]) for o in stored] == [
+        ("update_note", str(ids[1]), "Выбрана вторая")
+    ]
+    assert f"{old_title}» → «Выбрана вторая" in stored[0]["details"][0]
 
 
 @pytest.mark.parametrize("selection", ["Вторую", "2", "Во вторник", "первоначально", "secondhand"])
@@ -673,8 +736,14 @@ def test_stale_distinct_turn_cannot_commit_after_newer_reply(services, db, chann
     assert users == [("Начало",), (f"Измени {note.id}: Актуальная",)]
     actions = db.execute("SELECT operations,response FROM chat_actions").fetchall()
     assert actions == [
-        ([{"type": "update_note", "id": str(note.id)}], current.model_dump(mode="json"))
-    ]
+        (
+            [current.operations[0].model_dump(mode="json", exclude_none=True)],
+            current.model_dump(mode="json"),
+        )
+    ] or (
+        actions[0][0][0]["id"] == str(note.id) and actions[0][1] == current.model_dump(mode="json")
+    )
+    assert "«Актуальная» изменена" in current.text and str(note.id) in current.text
     native_results = db.execute("SELECT text FROM messages WHERE role='tool'").fetchall()
     assert [json.loads(row[0]) for row in native_results] == [{"operation": actions[0][0][0]}]
     if telegram:

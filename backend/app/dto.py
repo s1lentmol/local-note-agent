@@ -295,6 +295,9 @@ class Operation(DTO):
     ]
     id: UUID
     note_id: UUID | None = None
+    title: str | None = None
+    note_title: str | None = None
+    details: list[str] = Field(default_factory=list)
 
 
 class ChatResponse(DTO):
