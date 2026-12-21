@@ -1,0 +1,20 @@
+# Оверлей для публичного VPS. Применение:
+#   docker compose -f compose.yaml -f compose.polza.yaml -f compose.vps.example.yaml up -d
+# Без него веб слушает только 127.0.0.1:8080.
+# Внимание: приложение не разграничивает доступ. Порт 80 открывает базу всем,
+# кто знает адрес; закройте его внешним reverse proxy или firewall.
+services:
+  web:
+    ports: !override
+      - "0.0.0.0:80:80"
+  api:
+    environment:
+      NOTE_AGENT_CHAT_RESPONSE_TOKENS: "1024"
+      NOTE_AGENT_GRAPH_MIN_SCORE: "0.55"
+  worker:
+    environment:
+      NOTE_AGENT_GRAPH_MIN_SCORE: "0.55"
+  telegram:
+    environment:
+      NOTE_AGENT_CHAT_RESPONSE_TOKENS: "1024"
+      NOTE_AGENT_GRAPH_MIN_SCORE: "0.55"

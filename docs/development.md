@@ -44,9 +44,13 @@ NOTE_AGENT_ENRICHMENT_MAX_INPUT_BYTES=6000
 `COMPOSE="docker compose -f compose.yaml -f compose.gpu.yaml"` в командах Make.
 Для Mac с ускорением используйте нативные Ollama и Whisper из раздела моделей.
 
-На VPS оставьте loopback-привязки и используйте SSH-туннель к порту 8080.
-Для совместного доступа завершайте HTTPS и ограничивайте доступ на внешнем
-reverse proxy. Приложение использует общую базу и не разграничивает доступ.
+На VPS безопаснее оставить loopback-привязки и использовать SSH-туннель к порту 8080.
+Для публичного доступа есть оверлей `compose.vps.example.yaml`: он открывает
+веб на порту 80 и задаёт параметры VPS (`NOTE_AGENT_CHAT_RESPONSE_TOKENS`,
+`NOTE_AGENT_GRAPH_MIN_SCORE`). Запуск:
+`docker compose -f compose.yaml -f compose.polza.yaml -f compose.vps.example.yaml up -d`.
+Приложение использует общую базу и не разграничивает доступ: HTTPS и ограничение
+доступа настраиваются на внешнем reverse proxy или firewall.
 Nginx внутри стека проксирует `/api/`, `/docs` и `/openapi.json`.
 
 Для приёмки с небольшим синтетическим корпусом запустите отдельный
