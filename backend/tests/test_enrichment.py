@@ -26,7 +26,7 @@ def test_prompt_data_and_provenance():
 
 @pytest.mark.parametrize(
     "response",
-    ["bad json", "{}", VALID.replace('["space"]', "[42]"), VALID[:-1] + ',"title":"new"}'],
+    ["bad json", "{}", VALID.replace('["space"]', "[42]"), VALID[:-1] + ',"extra":"new"}'],
 )
 def test_invalid_json_schema(response):
     with pytest.raises(ModelClientError):
@@ -77,3 +77,9 @@ def test_settings_explicit(monkeypatch):
     monkeypatch.setenv("NOTE_AGENT_ENRICHMENT_ENABLED", "typo")
     with pytest.raises(ValidationError):
         EnrichmentSettings.from_env()
+
+
+def test_title_is_accepted():
+    generator = FakeTextGenerator(structured=[VALID[:-1] + ',"title":" Схема платы "}'])
+    result = build_enrichment("photo.jpg", "text", generator, LLMSettings(), EnrichmentSettings())
+    assert result.fields.title == "Схема платы"

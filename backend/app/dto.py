@@ -347,3 +347,4 @@ class Enrichment(DTO):
     tags: list[str]
     category: str | None
     entities: list[str]
+    title: Title | None = None

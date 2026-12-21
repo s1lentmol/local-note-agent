@@ -21,6 +21,14 @@ class EnrichmentRepository:
                 job.note_id,
             ),
         )
+        if fields.title:
+            conn.execute(
+                """UPDATE notes SET title=%s WHERE id=%s AND NOT title_is_explicit
+                   AND title = (SELECT a.original_name FROM sources s
+                                JOIN attachments a ON a.source_id = s.id
+                                WHERE s.note_id = notes.id LIMIT 1)""",
+                (fields.title, job.note_id),
+            )
         conn.execute(
             """INSERT INTO enrichments(note_id,job_id,model,prompt_version)
                VALUES (%s,%s,%s,%s) ON CONFLICT (note_id) DO UPDATE
